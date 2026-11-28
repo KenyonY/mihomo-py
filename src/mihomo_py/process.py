@@ -74,7 +74,7 @@ def require_process_api():
             "unsupported_platform",
             Message("当前系统无法使用 pidfd 进程控制（errno={errno}）。", errno=exc.errno),
             suggestion="需要 Linux 5.3+ 且容器允许 pidfd 系统调用；"
-                       "请检查内核版本与容器 seccomp 策略。",
+                       "Python 缺少原生接口时，兼容层支持 x86_64/aarch64 64 位环境。",
         ) from exc
 
 
