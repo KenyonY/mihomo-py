@@ -112,7 +112,8 @@ def test_validation_timeout_retains_diagnostics_without_saving(tmp_path, source,
         "time.sleep(10)\n"
     )
     binary.chmod(0o700)
-    manager = Manager(tmp_path / "state", str(binary), timeout=0.3)
+    # Allow macOS framework Python to start before testing the stalled validator.
+    manager = Manager(tmp_path / "state", str(binary), timeout=2)
     progress = []
     before = manager.store.read()
     with pytest.raises(AppError) as error:
@@ -161,7 +162,7 @@ def test_failed_validation_restores_geodata(tmp_path, source, monkeypatch, mmdb_
         + ("time.sleep(10)\n" if failure == "timeout" else "sys.exit(1)\n")
     )
     binary.chmod(0o700)
-    manager = Manager(tmp_path / "state", str(binary), timeout=0.3)
+    manager = Manager(tmp_path / "state", str(binary), timeout=2)
     directory = manager.engine.data_dir("test")
     (directory / "geoip.metadb").write_bytes(mmdb_bytes)
     with pytest.raises(AppError) as error:

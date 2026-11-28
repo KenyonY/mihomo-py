@@ -1,7 +1,6 @@
 import hashlib
 import json
 import os
-import platform
 import subprocess
 
 import pytest
@@ -31,8 +30,8 @@ def test_bundle_hashes_and_real_version():
     for asset in manifest["assets"]:
         path = ASSET_ROOT / asset["path"]
         if asset["path"].endswith("/mihomo") and not path.exists():
-            assert asset["path"] != f"{platform.machine()}/mihomo"
-            continue  # Wheels contain exactly one architecture.
+            assert path != core_path()
+            continue  # Wheels contain exactly one OS/architecture target.
         assert hashlib.sha256(path.read_bytes()).hexdigest() == asset["sha256"]
     result = subprocess.run([core_path(), "-v"], capture_output=True, text=True, check=True)
     assert manifest["core_version"] in result.stdout

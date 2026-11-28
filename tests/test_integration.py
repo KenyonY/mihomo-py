@@ -1,6 +1,7 @@
 import http.client
 import json
 import socket
+import sys
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,7 @@ from mihomo_py.errors import AppError
 pytestmark = pytest.mark.integration
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux 127.0.0.2 loopback alias")
 def test_proxy_host_live_changes_and_legacy_running_state(real_core, source, http_source):
     real_core.put_sub("a", str(source), create=True)
     real_core.use("a")
@@ -48,6 +50,7 @@ def test_proxy_host_live_changes_and_legacy_running_state(real_core, source, htt
 
 
 @pytest.mark.parametrize("kind", [socket.SOCK_STREAM, socket.SOCK_DGRAM])
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux 127.0.0.2 loopback alias")
 def test_wildcard_host_conflict_restores_loopback_core(real_core, source, kind):
     real_core.put_sub("a", str(source), create=True)
     real_core.use("a")
@@ -242,6 +245,16 @@ def test_subscription_cannot_add_inbound_listeners(real_core, source):
             response.read()
         finally:
             connection.close()
+    if sys.platform == "darwin":
+        import psutil
+
+        connections = psutil.Process(status["pid"]).net_connections(kind="inet")
+        tcp_ports = {c.laddr.port for c in connections if c.status == psutil.CONN_LISTEN}
+        assert tcp_ports == {
+            status["settings"]["proxy_port"], status["settings"]["controller_port"]
+        }
+        assert all(c.laddr.ip == "127.0.0.1" for c in connections if c.laddr)
+        return
     proc = Path(f"/proc/{status['pid']}")
     inodes = set()
     for entry in (proc / "fd").iterdir():

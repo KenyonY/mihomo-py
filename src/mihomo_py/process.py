@@ -30,6 +30,8 @@ def _mac_identity(process):
 
 
 def process_identity(pid):
+    if type(pid) is not int or pid <= 1:
+        return None
     if sys.platform == "darwin":
         import psutil
 

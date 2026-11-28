@@ -8,7 +8,7 @@
 
 [![PyPI](https://img.shields.io/pypi/v/mihomo-py?color=8bbbc5)](https://pypi.org/project/mihomo-py/)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-8bbbc5)](https://pypi.org/project/mihomo-py/)
-![Platform](https://img.shields.io/badge/Linux-x86__64%20%7C%20aarch64-a3afc2)
+![Platform](https://img.shields.io/badge/Linux%20%7C%20macOS-x86__64%20%7C%20ARM64-a3afc2)
 
 [English](README.md) · [简体中文](README.zh-CN.md)
 
@@ -16,7 +16,7 @@
 
 ![TUI：订阅列表、内核操作与服务器状态](docs/assets/tui-subscriptions.png)
 
-面向 Linux 服务器的 [mihomo](https://github.com/MetaCubeX/mihomo) 客户端。添加订阅、启动内核，用鼠标或键盘管理代理。**内核和默认 GEO 数据库随包附带**，无需单独下载。
+面向 Linux 服务器和 Apple Silicon Mac 的 [mihomo](https://github.com/MetaCubeX/mihomo) 客户端。添加订阅、启动内核，用鼠标或键盘管理代理。**内核和默认 GEO 数据库随包附带**，无需单独下载。
 
 TUI 截图展示 v0.1.5 的中文界面（100 × 32）；点击右上角语言按钮可以切换中英文。
 
@@ -27,7 +27,7 @@ python -m pip install mihomo-py
 mihomo-py
 ```
 
-需要 **Python 3.11+**、支持 pidfd 的 **Linux 5.3+** 内核，支持 **x86_64 / aarch64**、系统 Python 和 Conda。建议终端至少 **80 × 24**；TUI 首次按系统语言选择中文或英文，也可以在语言按钮中切换跟随系统、中文和 English。
+需要 **Python 3.11+**；支持 **Linux 5.3+（x86_64 / aarch64，需 pidfd）**及 **macOS 12+（Apple Silicon / arm64）**，可使用系统 Python、虚拟环境和 Conda。macOS 支持 CLI、TUI、订阅、普通 HTTP/SOCKS 代理及可选 Web；TUN 和 `--sudo` 仅支持 Linux。建议终端至少 **80 × 24**；TUI 首次按系统语言选择中文或英文，也可以在语言按钮中切换跟随系统、中文和 English。
 
 1. 点击 **添加**，或按 `Ctrl+A`，填写名称和订阅 URL / 本地 YAML 路径。
 2. 单击浏览订阅，双击或按 `Enter` 使用。

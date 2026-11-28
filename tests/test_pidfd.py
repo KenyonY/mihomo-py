@@ -11,6 +11,8 @@ from mihomo_py import pidfd
 from mihomo_py.engine import Engine
 from mihomo_py.errors import AppError
 
+pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="Linux process/TUN APIs")
+
 
 @pytest.fixture
 def fallback(monkeypatch):

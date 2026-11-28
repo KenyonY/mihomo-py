@@ -4,6 +4,7 @@ import hashlib
 import json
 import platform
 import shutil
+import sys
 import tempfile
 import zipfile
 from importlib.util import find_spec
@@ -65,7 +66,9 @@ def seed_dashboard(data_dir):
 
 
 def core_path():
-    path = ASSET_ROOT / platform.machine() / "mihomo"
+    arch = platform.machine()
+    target = f"darwin-{arch}" if sys.platform == "darwin" else arch
+    path = ASSET_ROOT / target / "mihomo"
     if not path.is_file():
         raise AppError(
             "core_missing",

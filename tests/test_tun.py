@@ -18,6 +18,8 @@ from mihomo_py.errors import AppError
 from mihomo_py.manager import Manager
 from mihomo_py.store import DEFAULT_SETTINGS, Store
 
+pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="Linux process/TUN APIs")
+
 
 def settings(enabled=True, **values):
     result = copy.deepcopy(DEFAULT_SETTINGS)

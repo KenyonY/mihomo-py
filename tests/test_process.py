@@ -1,10 +1,30 @@
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 
 from mihomo_py.errors import AppError
 from mihomo_py.process import process_identity, require_process_api, stop_process
+from mihomo_py.tun import serialized
+
+
+def test_invalid_pid_cannot_resolve_to_the_current_process():
+    for pid in (None, 0, 1, -1, "123"):
+        assert process_identity(pid) is None
+
+
+def test_non_linux_tun_state_is_rejected_before_network_lock(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "darwin")
+    engine = SimpleNamespace(record=lambda: {"settings": {"tun": {"enabled": True}}})
+
+    @serialized
+    def operation(engine):
+        pytest.fail("Linux TUN operation must not execute on macOS")
+
+    with pytest.raises(AppError) as error:
+        operation(engine)
+    assert error.value.kind == "tun_unsupported_platform"
 
 
 @pytest.mark.parametrize("ignore_term", [False, True])

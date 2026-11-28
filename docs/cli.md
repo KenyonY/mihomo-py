@@ -77,7 +77,7 @@ zsh 使用 `read -rs 'SUB_URL?订阅 URL: '`。也可直接传入 URL：
 ```text
 state.json        # 订阅来源、缓存 YAML 原文、当前选择、本机设置（原子替换）
 runtime.yaml      # 由缓存原文与本机设置生成的实际配置
-process.json      # PID、Linux 启动标识、命令行、实际运行设置
+process.json      # PID、进程启动标识、命令行、实际运行设置
 controller-secret # 持久化的管理 / Web 登录密钥（0600）
 core.log          # 内核日志，追加写入
 validation.log    # 最近一次内核校验失败或超时的详细输出
@@ -99,7 +99,7 @@ core-data/        # 按订阅隔离的内核数据、provider 和节点选择缓
 
 运行中更新、切换订阅或修改本机设置会短暂中断连接：校验成功后重启；新实例启动失败时尝试恢复旧实例，失败则明确报告。状态文件在成功启动后提交；普通启动失败保留旧订阅记录。文件内容先 fsync，再通过 rename 原子替换；不承诺目录项在断电后的持久化。进程和文件无法形成跨资源原子事务，断电或强制终止仍可能使运行状态与选择不同；`core status` 分别展示两者，`core start` 重新应用已保存选择。
 
-进程管理核对 PID、启动时间、启动标识及命令行，并通过 pidfd 发送信号；不使用 `pkill`。不同 `--data-dir` 可运行独立实例，但必须设置不同端口。默认不配置 systemd；Shell 代理命令只输出语句或设置子进程环境。
+进程管理核对 PID、启动时间、系统启动标识及完整命令行。Linux 通过 pidfd 发送信号；macOS 使用 psutil 在发送信号前复核创建时间（该检查与 POSIX 信号发送不是原子操作）。两者均不使用 `pkill`。macOS 支持普通代理及 Web，TUN 和 `--sudo` 仍仅支持 Linux。不同 `--data-dir` 可运行独立实例，但必须设置不同端口。默认不配置 systemd；Shell 代理命令只输出语句或设置子进程环境。
 
 ## 脚本与错误处理
 

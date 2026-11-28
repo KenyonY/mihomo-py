@@ -10,6 +10,8 @@ from mihomo_py import privilege
 from mihomo_py.cli import cli
 from mihomo_py.errors import AppError
 
+pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="Linux process/TUN APIs")
+
 
 @pytest.mark.parametrize('args', [
     ['--help'], ['--version'], ['tun', '--help'], ['tun', 'enable', '--help'],

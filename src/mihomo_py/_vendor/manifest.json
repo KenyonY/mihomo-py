@@ -19,6 +19,14 @@
       "size": 57409662
     },
     {
+      "path": "darwin-arm64/mihomo",
+      "url": "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.32/mihomo-darwin-arm64-v1.19.32.gz",
+      "download_sha256": "3312a6780652c622890fd4357c6a853bbf865464fd047ac7b7f52dab8de18652",
+      "gzip": true,
+      "sha256": "94a386ec0149080deadd86b1f667363bde3c70f7489dba3258e52c56fc9a6d66",
+      "size": 56775458
+    },
+    {
       "path": "geodata/country.mmdb",
       "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/f650f96c858855b542e9fb0c1d91b9816467bf58/country.mmdb",
       "download_sha256": "ad2a3b90848bccd2065545e295de53b324931f710e0077a1a0fae2b89fddc5e5",

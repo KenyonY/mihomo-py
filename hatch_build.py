@@ -1,4 +1,4 @@
-"""Build self-contained Linux distributions. Never download during a build."""
+"""Build self-contained Linux/macOS distributions. Never download during a build."""
 
 import hashlib
 import json
@@ -15,14 +15,20 @@ class BundleHook(BuildHookInterface):
         root = Path(self.root) / "src/mihomo_py/_vendor"
         manifest = json.loads((root / "manifest.json").read_text())
         arch = os.environ.get("MIHOMO_BUILD_ARCH", platform.machine())
-        if self.target_name == "wheel" and (
-            sys.platform != "linux" or arch not in ("x86_64", "aarch64")
-        ):
-            raise ValueError("mihomo-py supports Linux x86_64 and aarch64 only")
+        system = os.environ.get("MIHOMO_BUILD_PLATFORM", sys.platform)
+        targets = {
+            ("linux", "x86_64"): ("x86_64", "manylinux_2_17_x86_64.musllinux_1_2_x86_64"),
+            ("linux", "aarch64"): ("aarch64", "manylinux_2_17_aarch64.musllinux_1_2_aarch64"),
+            ("darwin", "arm64"): ("darwin-arm64", "macosx_12_0_arm64"),
+        }
+        if self.target_name == "wheel":
+            if (system, arch) not in targets:
+                raise ValueError("Supported targets: Linux x86_64/aarch64, macOS arm64")
+            target, tag = targets[system, arch]
         for asset in manifest["assets"]:
             name = asset["path"]
             if self.target_name == "wheel" and name.endswith("/mihomo"):
-                if name != f"{arch}/mihomo":
+                if name != f"{target}/mihomo":
                     continue
             path = root / name
             if (
@@ -37,6 +43,6 @@ class BundleHook(BuildHookInterface):
         if self.target_name == "wheel":
             for name in ("manifest.json", "NOTICE.txt"):
                 build_data["force_include"][str(root / name)] = f"mihomo_py/_vendor/{name}"
-            # Upstream CGO_ENABLED=0 cores are static ELF executables, independent of Python ABI.
+            # The bundled executable does not depend on the Python ABI.
             build_data["pure_python"] = False
-            build_data["tag"] = f"py3-none-manylinux_2_17_{arch}.musllinux_1_2_{arch}"
+            build_data["tag"] = f"py3-none-{tag}"

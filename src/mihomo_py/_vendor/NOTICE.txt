@@ -1,6 +1,6 @@
 Bundled third-party resources
 
-mihomo v1.19.32 (unmodified upstream static Linux binaries)
+mihomo v1.19.32 (unmodified upstream Linux and macOS binaries)
 Copyright: mihomo / Clash.Meta contributors
 License: GNU GPL v3 (see licenses/mihomo.txt)
 Source and build instructions: https://github.com/MetaCubeX/mihomo/tree/v1.19.32

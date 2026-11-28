@@ -1,6 +1,7 @@
 import http.client
 import json
 import socket
+import sys
 from pathlib import Path
 
 import pytest
@@ -51,6 +52,7 @@ def test_dashboard_seeding_is_local_and_keeps_package_immutable(tmp_path):
 
 @pytest.mark.integration
 @pytest.mark.parametrize("host", ["0.0.0.0", "127.0.0.2"])
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux 127.0.0.2 loopback alias")
 def test_real_dashboard_bind_authentication_and_stable_secret(real_core, command, source, host):
     real_core.put_sub("a", str(source), create=True)
     real_core.use("a")
@@ -97,6 +99,7 @@ def test_real_dashboard_bind_authentication_and_stable_secret(real_core, command
 
 
 @pytest.mark.integration
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux 127.0.0.2 loopback alias")
 def test_controller_wildcard_conflict_rolls_back(real_core, source):
     real_core.put_sub("a", str(source), create=True)
     real_core.use("a")

@@ -77,7 +77,7 @@ The default directory is `${XDG_CONFIG_HOME:-~/.config}/mihomo-py`. An empty or 
 ```text
 state.json         # Sources, cached YAML, selection, and local settings
 runtime.yaml       # Cached YAML combined with local settings
-process.json       # PID, Linux process identity, and running settings
+process.json       # PID, process identity, and running settings
 controller-secret  # Persistent management / Web login key
 core.log           # Appended core logs
 validation.log     # Latest failed or timed-out core validation
@@ -107,7 +107,7 @@ Relative provider, rule, and GEO paths resolve inside the subscription's `core-d
 
 Updating the running configuration, switching subscriptions, or changing local settings can briefly interrupt connections. Changes are validated before restarting; a failed new start attempts to restore the previous instance. State commits after successful startup. File contents are fsynced and atomically renamed; directory-entry durability across power loss is not promised. Process state and file state cannot form one atomic transaction: `core status` reports saved and running subscriptions separately, and `core start` reapplies the saved selection.
 
-Process management verifies PID, start time, boot identity, and command line, then signals through pidfd. Separate data directories can run independent instances with distinct ports. Linux kernel 5.3+ with pidfd support is required; containers must permit the syscalls. Python builds without native pidfd wrappers use the same Linux interfaces through standard-library `ctypes`.
+Process management verifies PID, start time, boot identity, and the complete command line. Linux delivers signals through pidfd. macOS uses psutil to recheck creation time before signaling; this check and POSIX signal delivery are not atomic. macOS supports ordinary proxies and Web; TUN and `--sudo` remain Linux-only. Separate data directories can run independent instances with distinct ports. On Linux, kernel 5.3+ with pidfd support is required; containers must permit the syscalls. Python builds without native pidfd wrappers use the same Linux interfaces through standard-library `ctypes`.
 
 ## Web access
 

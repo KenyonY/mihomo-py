@@ -19,6 +19,8 @@ from pathlib import Path
 
 from mihomo_py.bundle import ASSET_ROOT, dashboard_root
 
+LOOPBACK = "127.0.0.1" if sys.platform == "darwin" else "127.0.0.2"
+
 
 class Origin(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -49,7 +51,7 @@ def check_subscription_service(directory, source):
         port = free_port()
         try:
             await web.TCPSite(runner, "0.0.0.0", port).start()
-            origin = f"http://127.0.0.2:{port}"
+            origin = f"http://{LOOPBACK}:{port}"
             headers = {"Authorization": "Bearer " + manager.engine.controller_secret()}
             async with ClientSession() as client:
                 async def call(method, path, body=None, expected=200):
@@ -171,7 +173,7 @@ def main():
                         "port": started["settings"]["controller_port"],
                         "secret": json.loads((state / "process.json").read_text())["secret"],
                     }
-                    api = http.client.HTTPConnection("127.0.0.2", web["port"], timeout=5)
+                    api = http.client.HTTPConnection(LOOPBACK, web["port"], timeout=5)
                     try:
                         api.request("GET", "/version")
                         response = api.getresponse()

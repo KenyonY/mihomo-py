@@ -293,6 +293,7 @@ def test_empty_or_relative_xdg_uses_home(command, tmp_path, xdg):
     assert not home.exists()
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux pidfd availability probe")
 def test_unsupported_kernel_is_rejected_before_start(tmp_path, monkeypatch):
     from mihomo_py import pidfd
     from mihomo_py.engine import Engine

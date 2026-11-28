@@ -733,6 +733,8 @@ def serialized(method):
         current = record["settings"] if record else {}
         if not any(s.get("tun", DEFAULT_TUN)["enabled"] for s in (proposed, current)):
             return method(engine, *args, **kwargs)
+        if sys.platform != "linux":
+            raise AppError("tun_unsupported_platform", "TUN 仅支持 Linux。", 2)
         with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as guard:
             try:
                 guard.bind("\0mihomo-py-network-transition")
