@@ -423,10 +423,11 @@ def prepare_live_starting_stop(engine, record, monkeypatch):
     engine.record_path.write_text(json.dumps(record))
     identity = {'start_ticks': '1', 'boot_id': 'boot', 'cmdline': record['command']}
     monkeypatch.setattr('mihomo_py.engine.process_identity', lambda pid: identity)
+    monkeypatch.setattr('mihomo_py.process.process_identity', lambda pid: identity)
     monkeypatch.setattr(engine, 'require_process_api', lambda: None)
     descriptor = os.open('/dev/null', os.O_RDONLY)
     monkeypatch.setattr(pidfd, 'open_pidfd', lambda pid: descriptor)
-    monkeypatch.setattr('mihomo_py.engine.select.poll', ReadyPoll)
+    monkeypatch.setattr('mihomo_py.process.select.poll', ReadyPoll)
     send_signal = Mock()
     monkeypatch.setattr(pidfd, 'send_signal', send_signal)
     return descriptor, send_signal

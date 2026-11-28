@@ -2,8 +2,6 @@ import copy
 import fcntl
 import json
 import os
-import select
-import signal
 import subprocess
 import sys
 import tempfile
@@ -16,12 +14,13 @@ from pathlib import Path
 
 import yaml
 
-from . import pidfd, tun
+from . import tun
 from .bundle import dashboard_root
 from .config import check_name, fetch, normalize_source, parse, source_label
 from .engine import Engine, fingerprint, process_identity, reap_process
 from .errors import AppError, Message
 from .geodata import snapshot_geodata
+from .process import stop_process
 from .store import Store, atomic_write, controller_address, valid_host, valid_settings
 
 
@@ -285,25 +284,10 @@ class Manager:
         if not identity or identity != expected:
             path.unlink(missing_ok=True)
             return False
-        try:
-            fd = pidfd.open_pidfd(record["pid"])
-        except ProcessLookupError:
-            path.unlink(missing_ok=True)
-            return False
-        try:
-            if process_identity(record["pid"]) != expected:
-                return False
-            pidfd.send_signal(fd, signal.SIGTERM)
-            poller = select.poll()
-            poller.register(fd, select.POLLIN)
-            if not poller.poll(5000):
-                pidfd.send_signal(fd, signal.SIGKILL)
-                if not poller.poll(3000):
-                    raise AppError("web_stop_failed", "Web 服务尚未退出，请检查进程状态。", 5)
-        except ProcessLookupError:
-            pass
-        finally:
-            os.close(fd)
+        stop_process(
+            record["pid"], lambda identity: identity == expected,
+            error=AppError("web_stop_failed", "Web 服务尚未退出，请检查进程状态。", 5),
+        )
         try:
             if json.loads(path.read_text()) == record:
                 path.unlink(missing_ok=True)

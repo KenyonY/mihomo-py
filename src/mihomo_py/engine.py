@@ -2,12 +2,9 @@ import hashlib
 import json
 import os
 import secrets
-import select
 import shutil
-import signal
 import socket
 import subprocess
-import sys
 import tempfile
 import threading
 import time
@@ -15,11 +12,12 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import pidfd, tun
+from . import tun
 from .bundle import core_path, seed_dashboard
 from .config import parse, render
 from .errors import AppError, Message
 from .geodata import check_geodata, geodata_transaction, seed_geodata
+from .process import process_identity, require_process_api, stop_process
 from .store import (
     DEFAULT_SETTINGS,
     atomic_write,
@@ -41,21 +39,6 @@ def reap_process(process):
 
 def fingerprint(content, settings):
     return hashlib.sha256((content + json.dumps(settings, sort_keys=True)).encode()).hexdigest()
-
-
-def process_identity(pid):
-    try:
-        # The parenthesized process name may itself contain spaces and ')'.
-        stat = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
-        if stat[0] == "Z":
-            return None
-        return {
-            "start_ticks": stat[19],
-            "boot_id": Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
-            "cmdline": Path(f"/proc/{pid}/cmdline").read_bytes().decode().split("\0")[:-1],
-        }
-    except (OSError, UnicodeError, IndexError):
-        return None
 
 
 def command_matches(cmdline, command):
@@ -118,24 +101,7 @@ class Engine:
             )
         return str(Path(binary).resolve())
 
-    @staticmethod
-    def require_process_api():
-        if sys.platform != "linux":
-            raise AppError("unsupported_platform", "进程管理需要支持 pidfd 的 Linux 环境。")
-        try:
-            descriptor = pidfd.open_pidfd(os.getpid())
-            try:
-                # Signal 0 checks availability/permissions without delivering a signal.
-                pidfd.send_signal(descriptor, 0)
-            finally:
-                os.close(descriptor)
-        except OSError as exc:
-            raise AppError(
-                "unsupported_platform",
-                Message("当前系统无法使用 pidfd 进程控制（errno={errno}）。", errno=exc.errno),
-                suggestion="需要 Linux 5.3+ 且容器允许 pidfd 系统调用；"
-                "Python 缺少原生接口时，兼容层支持 x86_64/aarch64 64 位环境。",
-            ) from exc
+    require_process_api = staticmethod(require_process_api)
 
     def data_path(self, name, config=None):
         # Providers and selector caches from different subscriptions must not collide.
@@ -313,42 +279,18 @@ class Engine:
                 self.record_path.unlink(missing_ok=True)
                 return False
         self.require_process_api()
-        try:
-            fd = pidfd.open_pidfd(record["pid"])
-        except ProcessLookupError:
-            if was_starting:
-                self.capture_starting_tun(record)
-            tun.cleanup(record)
-            self.record_path.unlink(missing_ok=True)
-            return False
-        try:
-            if not identity_matches(
-                process_identity(record["pid"]),
-                record["identity"],
-                record["data_dir"],
-                self.runtime_path,
-            ):
-                if was_starting:
-                    self.capture_starting_tun(record)
-                tun.cleanup(record)
-                self.record_path.unlink(missing_ok=True)
-                return False
-            pidfd.send_signal(fd, signal.SIGTERM)
-            poller = select.poll()
-            poller.register(fd, select.POLLIN)
-            if not poller.poll(5000):
-                pidfd.send_signal(fd, signal.SIGKILL)
-                if not poller.poll(3000):
-                    raise AppError("stop_failed", "内核尚未退出，请检查进程状态。")
-        except ProcessLookupError:
-            pass
-        finally:
-            os.close(fd)
+        stopped = stop_process(
+            record["pid"],
+            lambda identity: identity_matches(
+                identity, record["identity"], record["data_dir"], self.runtime_path
+            ),
+            error=AppError("stop_failed", "内核尚未退出，请检查进程状态。"),
+        )
         if was_starting:
             self.capture_starting_tun(record)
         tun.cleanup(record)
         self.record_path.unlink(missing_ok=True)
-        return True
+        return stopped
 
     def capture_starting_tun(self, record):
         if not record["settings"].get("tun", tun.DEFAULT_TUN)["enabled"]:
