@@ -424,11 +424,11 @@ class ReadyPoll:
 def prepare_live_starting_stop(engine, record, monkeypatch):
     engine.record_path.write_text(json.dumps(record))
     identity = {'start_ticks': '1', 'boot_id': 'boot', 'cmdline': record['command']}
-    monkeypatch.setattr('mihomo_py.engine.process_identity', lambda pid: identity)
-    monkeypatch.setattr('mihomo_py.process.process_identity', lambda pid: identity)
+    monkeypatch.setattr('mihomo_py.engine.process_identity', lambda pid, expected=None: identity)
+    monkeypatch.setattr('mihomo_py.process.process_identity', lambda pid, expected=None: identity)
     monkeypatch.setattr(engine, 'require_process_api', lambda: None)
     descriptor = os.open('/dev/null', os.O_RDONLY)
-    monkeypatch.setattr(pidfd, 'open_pidfd', lambda pid: descriptor)
+    monkeypatch.setattr(pidfd, 'open_pidfd', lambda pid, expected=None: descriptor)
     monkeypatch.setattr('mihomo_py.process.select.poll', ReadyPoll)
     send_signal = Mock()
     monkeypatch.setattr(pidfd, 'send_signal', send_signal)
@@ -510,7 +510,7 @@ def test_stop_preserves_starting_record_after_pid_reuse(tmp_path, monkeypatch):
     }
     engine.record_path.write_text(json.dumps(record))
     reused = {'start_ticks': '2', 'boot_id': 'boot', 'cmdline': record['command']}
-    monkeypatch.setattr('mihomo_py.engine.process_identity', lambda pid: reused)
+    monkeypatch.setattr('mihomo_py.engine.process_identity', lambda pid, expected=None: reused)
     cleanup = Mock()
     monkeypatch.setattr(tun, 'cleanup', cleanup)
 
@@ -525,7 +525,7 @@ def test_stop_recovers_exited_tun_starting_process(tmp_path, monkeypatch):
     engine = Engine(tmp_path)
     record = starting_record(engine, True)
     engine.record_path.write_text(json.dumps(record))
-    monkeypatch.setattr('mihomo_py.engine.process_identity', lambda pid: None)
+    monkeypatch.setattr('mihomo_py.engine.process_identity', lambda pid, expected=None: None)
     residual = {
         'family': '-4', 'table': '2022', 'dev': 'mihomo', 'dst': 'default',
         'gateway': '198.18.0.2', 'flags': [],
@@ -551,7 +551,7 @@ def test_stop_retries_starting_snapshot_after_inspection_failure(tmp_path, monke
         'start_ticks': '1', 'boot_id': 'boot', 'cmdline': record['command']
     }
     engine.record_path.write_text(json.dumps(record))
-    monkeypatch.setattr('mihomo_py.engine.process_identity', lambda pid: None)
+    monkeypatch.setattr('mihomo_py.engine.process_identity', lambda pid, expected=None: None)
     residual = {
         'family': '-4', 'table': '2022', 'dev': 'mihomo', 'dst': 'default',
         'gateway': '198.18.0.2', 'flags': [],
@@ -601,10 +601,10 @@ def test_stop_recovers_if_identity_disappears_after_pidfd_open(tmp_path, monkeyp
     monkeypatch.setattr(engine, 'running', lambda: record)
     monkeypatch.setattr(engine, 'require_process_api', lambda: None)
     descriptor = os.open('/dev/null', os.O_RDONLY)
-    monkeypatch.setattr(pidfd, 'open_pidfd', lambda pid: descriptor)
+    monkeypatch.setattr(pidfd, 'open_pidfd', lambda pid, expected=None: descriptor)
     send_signal = Mock()
     monkeypatch.setattr(pidfd, 'send_signal', send_signal)
-    monkeypatch.setattr('mihomo_py.engine.process_identity', lambda pid: None)
+    monkeypatch.setattr('mihomo_py.engine.process_identity', lambda pid, expected=None: None)
     cleanup = Mock()
     monkeypatch.setattr(tun, 'cleanup', cleanup)
 
@@ -627,7 +627,7 @@ def test_launch_reaps_child_if_log_close_fails(tmp_path, monkeypatch):
     monkeypatch.setattr(engine, 'executable', lambda: '/core')
     monkeypatch.setattr(
         'mihomo_py.engine.process_identity',
-        lambda pid: {'start_ticks': '1', 'boot_id': 'boot', 'cmdline': command},
+        lambda pid, expected=None: {'start_ticks': '1', 'boot_id': 'boot', 'cmdline': command},
     )
     monkeypatch.setattr('mihomo_py.engine.subprocess.Popen', lambda *args, **kwargs: child)
     real_close = os.close
@@ -657,7 +657,7 @@ def mock_tun_launch(engine, tmp_path, monkeypatch, child, final_net):
     empty = {'links': [], 'routes': [], 'rules': []}
     monkeypatch.setattr(engine, 'check_ports', lambda settings: None)
     monkeypatch.setattr(engine, 'executable', lambda: '/core')
-    monkeypatch.setattr('mihomo_py.engine.process_identity', lambda pid: identity)
+    monkeypatch.setattr('mihomo_py.engine.process_identity', lambda pid, expected=None: identity)
     monkeypatch.setattr('mihomo_py.engine.subprocess.Popen', lambda *args, **kwargs: child)
     monkeypatch.setattr(tun, 'preflight', lambda value: empty)
     monkeypatch.setattr(tun, 'network', lambda: empty)
@@ -682,7 +682,7 @@ def test_tun_launch_persists_snapshot_before_running_state(tmp_path, monkeypatch
     net = {'links': [], 'routes': [route], 'rules': []}
     monkeypatch.setattr(engine, 'check_ports', lambda value: None)
     monkeypatch.setattr(engine, 'executable', lambda: '/core')
-    monkeypatch.setattr('mihomo_py.engine.process_identity', lambda pid: identity)
+    monkeypatch.setattr('mihomo_py.engine.process_identity', lambda pid, expected=None: identity)
     monkeypatch.setattr('mihomo_py.engine.subprocess.Popen', lambda *args, **kwargs: child)
     monkeypatch.setattr(tun, 'preflight', lambda value: empty)
     monkeypatch.setattr(tun, 'network', lambda: net)
@@ -782,7 +782,7 @@ def test_exit_before_identity_preserves_cleanup_evidence(tmp_path, monkeypatch):
     }
     final_net = {'links': [], 'routes': [residual], 'rules': []}
     data_dir = mock_tun_launch(engine, tmp_path, monkeypatch, child, final_net)
-    monkeypatch.setattr('mihomo_py.engine.process_identity', lambda pid: None)
+    monkeypatch.setattr('mihomo_py.engine.process_identity', lambda pid, expected=None: None)
     monkeypatch.setattr(
         tun, 'cleanup', Mock(side_effect=AppError('tun_cleanup_failed', 'injected'))
     )

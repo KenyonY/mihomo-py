@@ -14,30 +14,31 @@ from . import pidfd
 from .errors import AppError, Message
 
 
-def _mac_identity(process):
+def _mac_identity(process, expected=None):
     import psutil
 
+    from .darwin import birth_identity
+
+    # Compare the readable kernel tokens before requesting the command line:
+    # a recycled PID may now belong to an inaccessible system process.
+    identity = birth_identity(process.pid)
+    if expected and any(identity[key] != expected[key] for key in identity):
+        return None
     if process.status() == psutil.STATUS_ZOMBIE:
         return None
-    identity = {
-        # These historic record fields are opaque identity tokens. On macOS
-        # the start token is an epoch timestamp, not Linux clock ticks.
-        "start_ticks": str(process.create_time()),
-        "boot_id": str(psutil.boot_time()),
-        "cmdline": process.cmdline(),
-    }
+    identity["cmdline"] = process.cmdline()
     return identity if process.is_running() else None
 
 
-def process_identity(pid):
+def process_identity(pid, expected=None):
     if type(pid) is not int or pid <= 1:
         return None
     if sys.platform == "darwin":
         import psutil
 
         try:
-            return _mac_identity(psutil.Process(pid))
-        except psutil.NoSuchProcess:
+            return _mac_identity(psutil.Process(pid), expected)
+        except (psutil.NoSuchProcess, ProcessLookupError):
             return None
         except psutil.AccessDenied as exc:
             raise AppError("process_permission_denied", "无权核对进程身份。", 4) from exc
@@ -77,7 +78,7 @@ def require_process_api():
         ) from exc
 
 
-def stop_process(pid, matches, *, error):
+def stop_process(pid, matches, *, error, expected=None):
     """Recheck identity after obtaining a handle, then terminate and wait.
 
     matches receives the current identity and must confirm this instance's
@@ -88,7 +89,7 @@ def stop_process(pid, matches, *, error):
 
         try:
             process = psutil.Process(pid)
-            if not matches(_mac_identity(process)):
+            if not matches(_mac_identity(process, expected)):
                 return False
             process.terminate()
             try:
@@ -97,7 +98,7 @@ def stop_process(pid, matches, *, error):
                 process.kill()
                 process.wait(timeout=3)
             return True
-        except psutil.NoSuchProcess:
+        except (psutil.NoSuchProcess, ProcessLookupError):
             return False
         except psutil.TimeoutExpired as exc:
             raise error from exc

@@ -303,9 +303,9 @@ def test_start_waits_for_complete_process_identity(real_core, source, monkeypatc
     original = engine_module.process_identity
     first = True
 
-    def transient(pid):
+    def transient(pid, expected=None):
         nonlocal first
-        identity = original(pid)
+        identity = original(pid, expected)
         if first and identity:
             first = False
             return {**identity, "cmdline": []}

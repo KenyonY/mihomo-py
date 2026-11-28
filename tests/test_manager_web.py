@@ -1,4 +1,5 @@
 import io
+import json
 import socket
 import urllib.error
 import urllib.request
@@ -37,6 +38,18 @@ def test_detached_web_lifecycle(tmp_path):
     finally:
         manager.stop_web()
     assert manager.web_gateway() is None
+
+
+def test_web_exit_between_checks_is_not_reported_as_stopped(tmp_path, monkeypatch):
+    manager = Manager(tmp_path)
+    identity = {"start_ticks": "1", "boot_id": "boot", "cmdline": ["web"]}
+    record = {"pid": 12345, "identity": identity}
+    path = tmp_path / "web-service.json"
+    path.write_text(json.dumps(record))
+    monkeypatch.setattr("mihomo_py.manager.process_identity", lambda *args: identity)
+    monkeypatch.setattr("mihomo_py.manager.stop_process", lambda *args, **kwargs: False)
+    assert manager.stop_web() is False
+    assert not path.exists()
 
 
 def test_start_web_reaps_child_on_unexpected_readiness_error(tmp_path, monkeypatch):

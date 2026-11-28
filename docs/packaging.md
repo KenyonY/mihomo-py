@@ -54,6 +54,8 @@ MIHOMO_BUILD_PLATFORM=darwin MIHOMO_BUILD_ARCH=arm64 python -m build --wheel --i
 
 可在全新环境中运行 `python scripts/check_install.py`，验证包内资源、两种 GEO 模式以及真实 CLI 的校验、启动、本地代理访问和停止。使用该环境的 Python，避免误用开发环境的 editable 安装；可通过 `strace -f -e trace=network -o network.log` 包裹命令审计 Python 和 Go 子进程。
 
+macOS 进程身份读取 [Apple XNU 定义的 `PROC_PIDUNIQIDENTIFIERINFO`](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/proc_info_private.h) 和 `kern.bootsessionuuid`，不持久化会随校时改变的墙钟时间。
+
 macOS 真实机器验收同样运行 `python scripts/check_install.py`（临时目录、空闲端口、本地 HTTP 目标）；Linux 特有的 pidfd、网络命名空间和 127.0.0.2 别名检查不适用于默认 macOS 网络配置。进程测试 `pytest tests/test_process.py -q` 在两个系统验证身份不匹配时拒绝停止、正常停止及 SIGKILL 超时升级。
 
 本地构建不代表已发布；只有上传发行包并等待镜像同步后，用户才能直接从镜像执行 `pip install mihomo-py`。

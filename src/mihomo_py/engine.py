@@ -238,7 +238,8 @@ class Engine:
         # Do not trust a PID alone, even if it now points at another mihomo instance.
         expected = record["identity"] if record else None
         if record and record.get("state", "running") == "running" and identity_matches(
-            process_identity(record["pid"]), expected, record["data_dir"], self.runtime_path
+            process_identity(record["pid"], expected), expected,
+            record["data_dir"], self.runtime_path
         ):
             return record
         return None
@@ -250,7 +251,7 @@ class Engine:
         if not record:
             stale = self.record()
             if stale and stale.get("state") == "starting":
-                identity = process_identity(stale["pid"])
+                identity = process_identity(stale["pid"], stale["identity"])
                 if identity:
                     expected = stale["identity"]
                     confirmed = (
@@ -285,6 +286,7 @@ class Engine:
                 identity, record["identity"], record["data_dir"], self.runtime_path
             ),
             error=AppError("stop_failed", "内核尚未退出，请检查进程状态。"),
+            expected=record["identity"],
         )
         if was_starting:
             self.capture_starting_tun(record)

@@ -151,7 +151,7 @@ class Manager:
             record = json.loads(path.read_text())
         except FileNotFoundError:
             return None
-        identity = process_identity(record["pid"])
+        identity = process_identity(record["pid"], record["identity"])
         if identity and identity == record["identity"]:
             return record
         return None
@@ -279,14 +279,15 @@ class Manager:
             record = json.loads(path.read_text())
         except (FileNotFoundError, json.JSONDecodeError):
             return False
-        identity = process_identity(record.get("pid"))
         expected = record.get("identity")
+        identity = process_identity(record.get("pid"), expected)
         if not identity or identity != expected:
             path.unlink(missing_ok=True)
             return False
-        stop_process(
+        stopped = stop_process(
             record["pid"], lambda identity: identity == expected,
             error=AppError("web_stop_failed", "Web 服务尚未退出，请检查进程状态。", 5),
+            expected=expected,
         )
         try:
             if json.loads(path.read_text()) == record:
@@ -297,7 +298,7 @@ class Manager:
             os.waitpid(record["pid"], os.WNOHANG)
         except ChildProcessError:
             pass
-        return True
+        return stopped
 
     def web(self):
         gateway = self.web_gateway()
