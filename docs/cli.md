@@ -50,7 +50,9 @@ zsh 使用 `read -rs 'SUB_URL?订阅 URL: '`。也可直接传入 URL：
 | `tui` | 打开交互终端界面 |
 | `sub add NAME SOURCE` | 读取来源、内核校验成功后保存；不会自动选择或启动 |
 | `sub list` | 显示当前选择、来源和更新时间；隐藏 URL 路径及令牌 |
-| `sub set NAME SOURCE` | 修改来源并刷新缓存；失败保留旧来源和配置 |
+| `sub list --full-source` | 批量显示完整来源地址，包括路径及令牌 |
+| `sub show [NAME]` | 查看完整来源、更新时间、选中及运行状态；省略名称时查看已选订阅 |
+| `sub set NAME [SOURCE] [--rename NEW_NAME]` | 修改来源、名称或两者；失败保留旧订阅 |
 | `sub update [NAME]` | 重新读取来源；省略名称时更新当前订阅 |
 | `sub use NAME` | 选择已缓存订阅；运行中则校验并重启，停止时只保存选择 |
 | `sub remove NAME --yes` | 删除订阅记录和缓存原文；不能删除运行中的订阅 |
@@ -70,6 +72,20 @@ zsh 使用 `read -rs 'SUB_URL?订阅 URL: '`。也可直接传入 URL：
 
 订阅修改、配置修改、节点切换 / 测速及内核启动 / 重启 / 停止命令支持 `--dry-run`，输出 JSON 操作计划，退出码为 10。它不下载、不校验内核配置、不创建目录，因此只表示操作意图，不保证实际执行成功。终端删除会询问确认；管道中必须明确传入 `--yes`。
 
+### 查看与编辑订阅
+
+```bash
+mihomo-py sub show work
+mihomo-py --json sub list --full-source
+mihomo-py sub set work --rename office
+mihomo-py sub set office ./new.yaml
+printf '%s\n' "$SUB_URL" | mihomo-py sub set office - --rename home
+```
+
+`sub show` 和 `--full-source` 输出完整地址，包含订阅令牌，不截断；普通列表、修改结果和 dry-run 保持脱敏。`sub show` 返回 `name/source/updated_at/selected/running`，`selected` 与 `running` 分别表示保存的选择和实际运行状态。
+
+修改名称和来源一次保存；名称冲突在下载之前报错。显式提供 SOURCE 会重新读取并校验，即使地址未变；纯改名不读取来源，保留更新时间、节点选择及 provider/GEO 缓存。运行中的订阅改名会短暂重启，失败恢复原订阅和实例；修改其他订阅不切换运行实例，停止时修改不启动内核。未提供 SOURCE 或 `--rename` 报参数错误；改成原名称且未提供 SOURCE 不执行写入。
+
 ## 配置与数据
 
 默认目录为 `${XDG_CONFIG_HOME:-~/.config}/mihomo-py`；空或相对路径的 `XDG_CONFIG_HOME` 使用 `~/.config`。可通过 `MIHOMO_PY_HOME` 或 `--data-dir` 覆盖。
@@ -82,10 +98,12 @@ controller-secret # 持久化的管理 / Web 登录密钥（0600）
 core.log          # 内核日志，追加写入
 validation.log    # 最近一次内核校验失败或超时的详细输出
 geodata/          # 可选：手动放置离线地理数据库，供新订阅复制使用
-core-data/        # 按订阅隔离的内核数据、provider 和节点选择缓存
+core-data/        # 按固定订阅标识隔离的内核数据、provider 和节点选择缓存
 ```
 
 目录默认权限 0700；客户端写入的状态、配置和日志文件为 0600。缓存包含订阅凭证，列举订阅时仅展示脱敏地址。
+
+每条订阅保存固定 `cache_key`，改名不会移动缓存目录。旧记录读取时以原名称补齐该字段，读取本身不修改文件，后续写入时持久化；新订阅使用独立标识，重新使用旧名称不会复用其他订阅的缓存。
 
 本机设置默认代理监听地址 `127.0.0.1`、代理端口 `7897`、管理端口 `9090`、路由模式 `rule`。模式可选 `rule/global/direct`。HTTP/SOCKS 共用代理端口，监听地址由本机 `host` 设置决定；管理接口由 `controller_host` 控制，默认监听 `0.0.0.0`，使用持久化的随机密钥；安装 `[web]` 后提供面板。当前固定禁用订阅携带的其他入站端口、自定义 listeners/tunnels、DNS/DoH 监听、iptables 接管、NTP 及订阅指定的外部 UI，保留节点、代理组、规则、DNS 解析配置，并启用节点选择缓存。代理端口不启用用户名密码验证。TUN 由本机设置显式启用，订阅不能启用或覆盖其策略。
 

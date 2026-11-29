@@ -203,14 +203,26 @@ def read_source(source):
 
 @cli.group()
 def sub():
-    """添加、更新、切换和删除订阅（Clash/Mihomo YAML）。"""
+    """查看、编辑、更新和切换订阅（Clash/Mihomo YAML）。"""
 
 
 @sub.command("list")
+@click.option("--full-source", is_flag=True, help="显示完整来源，包括 URL 路径和令牌。")
 @click.pass_context
-def sub_list(ctx):
+def sub_list(ctx, full_source):
     """列出订阅；远程 URL 隐藏路径和令牌。"""
-    emit(ctx.obj["manager"].list_subs(), ctx.obj["format"])
+    emit(ctx.obj["manager"].list_subs(full_source=full_source), ctx.obj["format"])
+
+
+@sub.command("show")
+@click.argument("name", required=False)
+@click.pass_context
+def sub_show(ctx, name):
+    """查看完整来源和订阅状态；省略 NAME 时查看已选订阅。
+
+    示例：mihomo-py sub show work
+    """
+    emit(ctx.obj["manager"].show_sub(name), ctx.obj["format"])
 
 
 @sub.command("add")
@@ -233,19 +245,33 @@ def sub_add(ctx, name, source, dry_run):
 
 @sub.command("set")
 @click.argument("name")
-@click.argument("source")
+@click.argument("source", required=False)
+@click.option("--rename", help="修改订阅名称，保留缓存；运行中会重启。")
 @click.option("--dry-run", is_flag=True)
 @click.pass_context
-def sub_set(ctx, name, source, dry_run):
-    """更换来源并下载校验；失败时保留旧来源和缓存。"""
+def sub_set(ctx, name, source, rename, dry_run):
+    """修改名称或来源；失败保留旧订阅。SOURCE 为 URL、路径或 -（stdin）。
+
+    \b
+    示例：mihomo-py sub set work --rename office
+          mihomo-py sub set work - --rename office
+    """
     check_name(name)
-    source = read_source(source)
+    if source is None and rename is None:
+        raise click.UsageError("至少提供 SOURCE 或 --rename。")
+    target = {"name": name}
+    if source is not None:
+        source = read_source(source)
+        target["source"] = source_label(source)
+    if rename is not None:
+        check_name(rename)
+        target["rename"] = rename
     mutate(
         ctx,
         "sub.set",
-        {"name": name, "source": source_label(source)},
+        target,
         dry_run,
-        lambda: ctx.obj["manager"].put_sub(name, source),
+        lambda: ctx.obj["manager"].edit_sub(name, source=source, rename=rename),
     )
 
 

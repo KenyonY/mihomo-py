@@ -1009,12 +1009,14 @@ def test_stop_failure_preserves_or_restores_old_core(tmp_path, monkeypatch, stil
 
 @pytest.mark.integration
 def test_doctor_uses_offline_custom_geo_cache(real_core, source, mmdb_bytes):
+    real_core.put_sub('offline', str(source), create=True)
     content = ('proxies: []\nrules: ["GEOIP,CN,DIRECT", "MATCH,DIRECT"]\n'
                'geox-url: {mmdb: "http://127.0.0.1:1/unavailable.mmdb"}\n')
     source.write_text(content)
-    directory = real_core.engine.data_dir('offline', parse(content))
+    cache_key = real_core.store.read()['subs']['offline']['cache_key']
+    directory = real_core.engine.data_dir(cache_key, parse(content))
     (directory / 'country.mmdb').write_bytes(mmdb_bytes)
-    real_core.put_sub('offline', str(source), create=True)
+    real_core.put_sub('offline', str(source))
     real_core.use('offline')
     before = {str(p): p.read_bytes() for p in real_core.store.root.rglob('*') if p.is_file()}
     result = real_core.tun_doctor()
@@ -1027,7 +1029,7 @@ def test_doctor_copies_geo_overrides_without_sharing_files(tmp_path, monkeypatch
     manager = Manager(tmp_path)
     state = manager.store.read()
     state['selected'] = 'a'
-    state['subs']['a'] = {'content': 'proxies: []'}
+    state['subs']['a'] = {'content': 'proxies: []', 'cache_key': 'a'}
     override = tmp_path / 'geodata' / 'country.mmdb'
     override.parent.mkdir()
     override.write_bytes(mmdb_bytes)

@@ -122,11 +122,20 @@ class Store:
                 and valid_settings(state["settings"])
             ):
                 raise ValueError
-            for sub in state["subs"].values():
+            cache_keys = set()
+            for name, sub in state["subs"].items():
+                if not isinstance(sub, dict):
+                    raise ValueError
+                # Preserve directories created before names became editable.
+                sub.setdefault("cache_key", name)
                 if not all(
-                    isinstance(sub[key], str) for key in ("source", "content", "updated_at")
+                    isinstance(sub[key], str)
+                    for key in ("source", "content", "updated_at", "cache_key")
                 ):
                     raise ValueError
+                if not sub["cache_key"] or sub["cache_key"] in cache_keys:
+                    raise ValueError
+                cache_keys.add(sub["cache_key"])
             return state
         except (ValueError, KeyError, TypeError) as exc:
             raise AppError("invalid_state", "state.json 损坏或版本不支持，请从备份恢复。") from exc

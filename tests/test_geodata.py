@@ -137,13 +137,15 @@ def test_corrupt_target_and_source_are_replaced(real_core, tmp_path, monkeypatch
     (assets / "Country.mmdb").write_bytes(b"broken preferred alias")
     (assets / "geoip.metadb").write_bytes(mmdb_bytes)
     monkeypatch.setenv("MIHOMO_PY_GEODATA_DIR", str(assets))
-    target = real_core.engine.data_dir("retry")
-    (target / "geoip.metadb").write_bytes(b"previous interrupted download")
     source = tmp_path / "geo.yaml"
+    source.write_text("rules: ['MATCH,DIRECT']\n")
+    real_core.put_sub("retry", str(source), create=True)
+    target = real_core.engine.data_dir(real_core.store.read()["subs"]["retry"]["cache_key"])
+    (target / "geoip.metadb").write_bytes(b"previous interrupted download")
     source.write_text(
         "rules: [GEOIP,CN,DIRECT]\n".replace("[GEOIP,CN,DIRECT]", "['GEOIP,CN,DIRECT']")
     )
-    real_core.put_sub("retry", str(source), create=True)
+    real_core.put_sub("retry", str(source))
     assert (target / "geoip.metadb").read_bytes() == mmdb_bytes
     assert not list(target.glob(".geo-*"))
 
@@ -163,7 +165,10 @@ def test_failed_validation_restores_geodata(tmp_path, source, monkeypatch, mmdb_
     )
     binary.chmod(0o700)
     manager = Manager(tmp_path / "state", str(binary), timeout=2)
-    directory = manager.engine.data_dir("test")
+    from uuid import UUID
+
+    monkeypatch.setattr("mihomo_py.manager.uuid4", lambda: UUID(int=0))
+    directory = manager.engine.data_dir("sub:" + UUID(int=0).hex)
     (directory / "geoip.metadb").write_bytes(mmdb_bytes)
     with pytest.raises(AppError) as error:
         manager.put_sub("test", str(source), create=True)
@@ -191,7 +196,8 @@ def test_custom_geodata_uses_its_own_source_and_directory(
     real_core.put_sub("geo", str(source), create=True)
     real_core.use("geo")
     real_core.start()
-    default = real_core.engine.data_dir("geo")
+    cache_key = real_core.store.read()["subs"]["geo"]["cache_key"]
+    default = real_core.engine.data_dir(cache_key)
     assert (default / "geoip.metadb").read_bytes() == mmdb_bytes
     http_source["content"] = mmdb_bytes
     directories = {default}
@@ -199,14 +205,14 @@ def test_custom_geodata_uses_its_own_source_and_directory(
         config["geox-url"] = {"mmdb": http_source["url"] + suffix}
         source.write_text(yaml.safe_dump(config))
         real_core.put_sub("geo", str(source))
-        directory = real_core.engine.data_dir("geo", config)
+        directory = real_core.engine.data_dir(cache_key, config)
         assert directory not in directories
         directories.add(directory)
         assert real_core.engine.record()["data_dir"] == str(directory)
         assert real_core.status()["healthy"]
         assert http_source["requests"][-1][0].endswith(suffix)
         count = len(http_source["requests"])
-        real_core.engine.validate(source.read_text(), real_core.store.read()["settings"], "geo")
+        real_core.engine.validate(source.read_text(), real_core.store.read()["settings"], cache_key)
         assert len(http_source["requests"]) == count
     before = real_core.engine.record()
     saved = real_core.store.read()
@@ -219,7 +225,7 @@ def test_custom_geodata_uses_its_own_source_and_directory(
     assert real_core.store.read() == saved
     assert real_core.engine.record() == before
     assert real_core.status()["healthy"]
-    assert not list(real_core.engine.data_dir("geo", config).glob("*.metadb"))
+    assert not list(real_core.engine.data_dir(cache_key, config).glob("*.metadb"))
     config.pop("geox-url")
     source.write_text(yaml.safe_dump(config))
     real_core.put_sub("geo", str(source))

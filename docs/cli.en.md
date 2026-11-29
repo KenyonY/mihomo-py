@@ -50,7 +50,9 @@ The bundled core is used by default. PATH is searched only when you explicitly s
 | `tui` | Open the interactive terminal UI |
 | `sub add NAME SOURCE` | Fetch and validate before saving; does not select or start |
 | `sub list` | Show selection, redacted sources, and update times |
-| `sub set NAME SOURCE` | Replace the source and refresh its cache; failures keep the previous configuration |
+| `sub list --full-source` | List complete source addresses, including paths and tokens |
+| `sub show [NAME]` | Show the full source, update time, selection and running state; defaults to the selected subscription |
+| `sub set NAME [SOURCE] [--rename NEW_NAME]` | Edit the source, name, or both in one operation; failures preserve the previous subscription |
 | `sub update [NAME]` | Fetch the source again; defaults to the selected subscription |
 | `sub use NAME` | Select cached content; validate and restart if running, otherwise only save the selection |
 | `sub remove NAME --yes` | Delete the record and cached YAML; the running subscription cannot be deleted |
@@ -70,6 +72,20 @@ The bundled core is used by default. PATH is searched only when you explicitly s
 
 Subscription mutations, configuration changes, node switching / testing, and core start / restart / stop support `--dry-run`. It emits a JSON plan and exits with **10**. It does not download, validate core configuration, or create directories; a plan does not guarantee execution will succeed. Deletion prompts interactively and requires `--yes` in a pipeline.
 
+### Inspect and edit subscriptions
+
+```bash
+mihomo-py sub show work
+mihomo-py --json sub list --full-source
+mihomo-py sub set work --rename office
+mihomo-py sub set office ./new.yaml
+printf '%s\n' "$SUB_URL" | mihomo-py sub set office - --rename home
+```
+
+`sub show` and `--full-source` include complete URLs and tokens without truncation. Ordinary lists, mutation results, and dry-run plans remain redacted. Details return `name/source/updated_at/selected/running`; selection and actual running state are independent.
+
+Name and source changes are saved together; name conflicts fail before fetching. An explicit SOURCE always refreshes and validates, even if unchanged. Renaming alone does not fetch the source or change its update time, and preserves node choices and provider/GEO caches. Renaming a running subscription restarts it briefly; failures restore the previous subscription and instance. Editing another subscription does not switch the running instance, and editing while stopped does not start the core. Omitting both SOURCE and `--rename` is an argument error; renaming to the same name without SOURCE does not write anything.
+
 ## Configuration and data
 
 The default directory is `${XDG_CONFIG_HOME:-~/.config}/mihomo-py`. An empty or relative `XDG_CONFIG_HOME` falls back to `~/.config`. Override it with `MIHOMO_PY_HOME` or `--data-dir`.
@@ -86,6 +102,8 @@ core-data/         # Per-subscription core data, providers, and node choices
 ```
 
 Directories created by the client default to 0700; its state, configuration, and log files use 0600. Cached content contains subscription credentials; listing commands redact URL paths and tokens.
+
+Each subscription has a stable `cache_key`, so renaming does not move its cache directory. Older records inherit their original name as this key when read, without writing files; subsequent changes persist it. New subscriptions receive independent keys, so reusing an old name cannot share another subscription's cache.
 
 | Setting | Default |
 | --- | --- |

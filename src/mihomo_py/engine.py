@@ -103,25 +103,25 @@ class Engine:
 
     require_process_api = staticmethod(require_process_api)
 
-    def data_path(self, name, config=None):
+    def data_path(self, cache_key, config=None):
         # Providers and selector caches from different subscriptions must not collide.
         custom = (config or {}).get("geox-url") or {}
-        identity = name
+        identity = cache_key
         if custom:
             identity += "\0" + json.dumps(custom, sort_keys=True)
         key = hashlib.sha256(identity.encode()).hexdigest()[:16]
         return self.root / "core-data" / key
 
-    def data_dir(self, name, config=None):
-        directory = self.data_path(name, config)
+    def data_dir(self, cache_key, config=None):
+        directory = self.data_path(cache_key, config)
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         return directory
 
-    def validate(self, content, settings, name, *, progress=None):
+    def validate(self, content, settings, cache_key, *, progress=None):
         binary = self.executable()
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         config = parse(content)
-        data_dir = self.data_dir(name, config)
+        data_dir = self.data_dir(cache_key, config)
         with geodata_transaction(data_dir):
             self._validate(content, settings, binary, data_dir, config, progress)
 
@@ -485,17 +485,19 @@ class Engine:
             atomic_write(secret_path, secret + "\n")
         return secret
 
-    def replace(self, content, settings, name):
-        self.validate(content, settings, name)
+    def replace(self, content, settings, name, *, cache_key):
+        self.validate(content, settings, cache_key)
         secret = self.controller_secret()
-        dashboard = seed_dashboard(self.data_dir(name, parse(content)))
+        directory = self.data_dir(cache_key, parse(content))
+        dashboard = seed_dashboard(directory)
         compiled = render(content, settings, secret, dashboard=dashboard)
         return self.replace_runtime(
-            compiled, name, settings, fingerprint(content, settings), secret
+            compiled, name, settings, fingerprint(content, settings), secret,
+            data_directory=directory,
         )
 
     @tun.serialized
-    def replace_runtime(self, compiled, name, settings, digest, secret):
+    def replace_runtime(self, compiled, name, settings, digest, secret, *, data_directory=None):
         """Replace an already validated runtime, restoring the previous core on failure."""
         old = self.running()
         if not old:
@@ -513,7 +515,10 @@ class Engine:
         try:
             if old:
                 self.stop()
-            return self.launch(compiled, name, settings, digest, secret)
+            return self.launch(
+                compiled, name, settings, digest, secret,
+                data_directory=data_directory or (old["data_dir"] if old else None),
+            )
         except BaseException as failure:
             if old and self.running() != old:
                 self.restore_runtime(

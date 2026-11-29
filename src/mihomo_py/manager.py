@@ -11,6 +11,7 @@ import urllib.request
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from uuid import uuid4
 
 import yaml
 
@@ -40,17 +41,26 @@ class Manager:
             )
         return name, state["subs"][name]
 
-    def list_subs(self):
+    def list_subs(self, *, full_source=False):
         state = self.store.read()
-        return [self.describe(state, name) for name in state["subs"]]
+        return [self.describe(state, name, full_source=full_source) for name in state["subs"]]
 
-    def describe(self, state, name):
+    def describe(self, state, name, *, full_source=False):
         sub = state["subs"][name]
         return {
             "name": name,
             "selected": name == state["selected"],
-            "source": source_label(sub["source"]),
+            "source": sub["source"] if full_source else source_label(sub["source"]),
             "updated_at": sub["updated_at"],
+        }
+
+    def show_sub(self, name=None):
+        state = self.store.read()
+        name, _ = self.subscription(state, name)
+        running = self.engine.running()
+        return {
+            **self.describe(state, name, full_source=True),
+            "running": bool(running and running["subscription"] == name),
         }
 
     def status(self):
@@ -136,10 +146,11 @@ class Manager:
             try:
                 config = parse(sub["content"])
                 snapshot_geodata(
-                    self.engine.data_path(name, config), engine.data_path(name, config)
+                    self.engine.data_path(sub["cache_key"], config),
+                    engine.data_path(sub["cache_key"], config),
                 )
                 snapshot_geodata(self.store.root / "geodata", engine.root / "geodata")
-                engine.validate(sub["content"], settings, name)
+                engine.validate(sub["content"], settings, sub["cache_key"])
             except AppError as exc:
                 raise AppError(exc.kind, exc.message, exc.code,
                                "检查订阅 DNS、协议栈及本地 provider 路径；"
@@ -332,15 +343,22 @@ class Manager:
             "hint": "从其他设备访问时，将 URL 中的地址换成服务器 IP；登录时填写此密钥。",
         }
 
-    def commit(self, new):
+    def commit(self, new, *, subscription_change=None):
         running = self.engine.running()
         replaced = False
         previous = self.engine.runtime_path.read_text() if running else None
-        if running and new["selected"]:
-            name, sub = self.subscription(new)
-            digest = fingerprint(sub["content"], new["settings"])
+        name = new["selected"]
+        settings = new["settings"]
+        if subscription_change:
+            old_name, new_name = subscription_change
+            # Editing a subscription must not apply a different saved selection/settings.
+            name = new_name if running and running["subscription"] == old_name else None
+            settings = running["settings"] if running else settings
+        if running and name:
+            _, sub = self.subscription(new, name)
+            digest = fingerprint(sub["content"], settings)
             if running["subscription"] != name or running["fingerprint"] != digest:
-                self.engine.replace(sub["content"], new["settings"], name)
+                self.engine.replace(sub["content"], settings, name, cache_key=sub["cache_key"])
                 replaced = True
         try:
             self.store.save(new)
@@ -403,22 +421,52 @@ class Manager:
             )
         if not create:
             _, existing = self.subscription(old, name)
-            source = source or existing["source"]
+            return self.edit_sub(name, source=source or existing["source"], progress=progress)
+        new = copy.deepcopy(old)
+        new["subs"][name] = self.read_sub(
+            source, old["settings"], "sub:" + uuid4().hex, progress=progress,
+        )
+        self.commit(new, subscription_change=(name, name))
+        return self.describe(new, name)
+
+    def read_sub(self, source, settings, cache_key, *, progress=None):
         source = normalize_source(source)
         if progress:
             progress("正在读取订阅来源…")
         content = fetch(source, progress=progress)
-        self.engine.validate(content, old["settings"], name, progress=progress)
-        new = copy.deepcopy(old)
-        new["subs"][name] = {
+        self.engine.validate(content, settings, cache_key, progress=progress)
+        if progress:
+            progress("配置校验通过，正在应用并保存订阅…")
+        return {
             "source": source,
             "content": content,
             "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "cache_key": cache_key,
         }
-        if progress:
-            progress("配置校验通过，正在应用并保存订阅…")
-        self.commit(new)
-        return self.describe(new, name)
+
+    def edit_sub(self, name, *, source=None, rename=None, progress=None):
+        """Call under the instance lock; commit a name/source edit as one change."""
+        check_name(name)
+        old = self.store.read()
+        _, existing = self.subscription(old, name)
+        target = name if rename is None else rename
+        check_name(target)
+        if target != name and target in old["subs"]:
+            raise AppError("already_exists", Message("订阅 {name} 已存在。", name=target), 5)
+        if source is None and target == name:
+            return self.describe(old, name)
+        sub = existing
+        if source is not None:
+            sub = self.read_sub(source, old["settings"], existing["cache_key"], progress=progress)
+        new = copy.deepcopy(old)
+        new["subs"] = {
+            target if key == name else key: sub if key == name else value
+            for key, value in new["subs"].items()
+        }
+        if new["selected"] == name:
+            new["selected"] = target
+        self.commit(new, subscription_change=(name, target))
+        return self.describe(new, target)
 
     def use(self, name):
         old = self.store.read()
@@ -440,7 +488,7 @@ class Manager:
         del new["subs"][name]
         if new["selected"] == name:
             new["selected"] = None
-        self.commit(new)
+        self.store.save(new)
         return {"removed": name}
 
     def configure(self, values):
@@ -457,7 +505,7 @@ class Manager:
             if new["settings"]["tun"]["enabled"]:
                 tun.preflight(new["settings"]["tun"], self.engine.running())
                 name, sub = self.subscription(new)
-                self.engine.validate(sub["content"], new["settings"], name)
+                self.engine.validate(sub["content"], new["settings"], sub["cache_key"])
             elif not self.engine.running():
                 # A crashed TUN core can leave policy rules behind. Do not hide
                 # failed cleanup by merely persisting a disabled setting.
@@ -484,5 +532,5 @@ class Manager:
                      or tun.observation(running)["active"])
             ):
                 return self.status()
-        self.engine.replace(sub["content"], state["settings"], name)
+        self.engine.replace(sub["content"], state["settings"], name, cache_key=sub["cache_key"])
         return self.status()
