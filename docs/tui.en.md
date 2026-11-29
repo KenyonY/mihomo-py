@@ -20,11 +20,13 @@ Only complete Clash/mihomo YAML configurations are supported. Base64 node lists 
 
 A single click highlights a subscription; a double click or `Enter` applies it. The `●` marker indicates the selected subscription, which can differ from the highlighted row. The overview shows both the saved selection and the running subscription.
 
-Use **更新** (Update), **改来源** (Change source), and **删除** (Delete) to manage subscriptions. Failed downloads or validation preserve the previous configuration. A running subscription cannot be deleted; switch to another one or stop the core first. Deletion requires confirmation.
+Use **更新** (Update), **编辑订阅** (Edit subscription), and **删除** (Delete) to manage subscriptions. Failed downloads or validation preserve the previous configuration. A running subscription cannot be deleted; switch to another one or stop the core first. Deletion requires confirmation.
 
 Applying a different subscription, changed configuration, or settings while running restarts the core and briefly interrupts connections. Progress messages cover fetching, GEO preparation, validation, and saving. F8 opens safe error details; raw core diagnostics remain in the local `validation.log`.
 
-Lists and details redact subscription URL paths and tokens. The source editor displays the full saved URL so that you can change it.
+Lists redact subscription URL paths and tokens. Click **Details** or press `i` to view the complete source, update time, selection and running state. Long addresses wrap in the scrollable details view; **Copy source** copies the full address, including its token.
+
+**Edit subscription** prefills both the name and complete source and saves their changes together. It also displays update time and selection/running state, with a **Copy source** button. Save is disabled until something changes; failures preserve your input, and success focuses the edited subscription. Renaming alone does not fetch the source or change its update time, and preserves node choices and provider/GEO caches. Renaming a running subscription or changing its configuration restarts the core; **Save and restart** and the explanatory text indicate the brief connection interruption. Editing other subscriptions does not switch the running instance. In small terminals, Tab or scroll to reach all fields and the copy button.
 
 ## Settings and Web access
 

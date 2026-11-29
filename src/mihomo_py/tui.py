@@ -215,16 +215,26 @@ class Dialog(ModalScreen):
 
 
 class Details(Dialog):
-    def __init__(self, title, content):
+    def __init__(self, title, content, *, source=None):
         super().__init__()
         self.heading, self.content = title, content
+        self.source = source
 
     def compose(self) -> ComposeResult:
         with Vertical(id="dialog"):
             yield Static(self.heading, classes="dialog-title", markup=False)
             with VerticalScroll(id="detail-scroll", can_focus=True):
                 yield Static(self.content, markup=False)
-            yield Button(f"{self.app.t('close')} · Esc", id="detail-close", variant="primary")
+            with Horizontal(classes="buttons"):
+                yield Button(f"{self.app.t('close')} · Esc", id="detail-close", variant="primary")
+                if self.source is not None:
+                    yield Button(self.app.t("copy_source"), id="source-copy")
+
+    @on(Button.Pressed, "#source-copy")
+    def copy_source(self, event):
+        event.stop()
+        self.app.copy_to_clipboard(self.source)
+        self.app.notify(self.app.t("source_copied"))
 
     @on(Button.Pressed, "#detail-close")
     def close(self, event):
@@ -239,37 +249,42 @@ class Form(Dialog):
         if not self.app.busy:
             self.dismiss()
 
-    def __init__(self, title, fields, submit, *, choices=None, notes=""):
+    def __init__(self, title, fields, submit, *, choices=None, notes="", footer_note=""):
         super().__init__()
         self.heading = title
         self.fields = fields
         self.submit = submit
         self.choices = choices or {}
         self.notes = notes
+        self.footer_note = footer_note
 
     def compose(self) -> ComposeResult:
         with Vertical(id="dialog"):
             yield Static(self.heading, classes="dialog-title", markup=False)
             with VerticalScroll(id="form-fields"):
-                if self.notes:
-                    yield Static(self.notes, markup=False)
-                for key, label, value, password in self.fields:
-                    yield Static(label, markup=False, classes="field-label")
-                    if key in self.choices:
-                        yield Select(
-                            self.choices[key],
-                            value=value,
-                            allow_blank=False,
-                            id=key,
-                            compact=True,
-                        )
-                    else:
-                        yield Input(value=value, password=password, id=key, compact=True)
+                yield from self.compose_fields()
+            if self.footer_note:
+                yield Static(self.footer_note, classes="edit-note", markup=False)
             yield Static("", id="form-error", markup=False)
             with Horizontal(classes="buttons"):
                 yield Button(self.app.t("confirm"), variant="primary", id="form-submit")
                 yield Button(self.app.t("cancel"), id="form-cancel")
                 yield Button(self.app.t("error_details"), id="form-details", disabled=True)
+
+    def compose_fields(self):
+        if self.notes:
+            yield Static(self.notes, markup=False)
+        for key, label, value, password in self.fields:
+            yield Static(label, markup=False, classes="field-label")
+            if key in self.choices:
+                yield Select(
+                    self.choices[key], value=value, allow_blank=False, id=key, compact=True,
+                )
+            else:
+                yield Input(value=value, password=password, id=key, compact=True)
+
+    def can_submit(self):
+        return True
 
     def on_mount(self):
         self.localize_bindings()
@@ -285,7 +300,7 @@ class Form(Dialog):
         self.submit_values()
 
     def submit_values(self):
-        if self.app.busy:
+        if self.app.busy or not self.can_submit():
             return
         values = {}
         for key, *_ in self.fields:
@@ -329,11 +344,73 @@ class Form(Dialog):
         self.action_cancel()
 
 
+class SubscriptionEditor(Form):
+    def __init__(self, app, sub):
+        self.subscription = sub
+        super().__init__(
+            app.t("edit_sub_title", name=sub["name"]),
+            [
+                ("sub-name", app.t("sub_name"), sub["name"], False),
+                ("sub-source", app.t("sub_source"), sub["source"], False),
+            ],
+            self.save,
+            notes=app.subscription_summary(sub),
+            footer_note=app.t("edit_restart_note" if sub["running"] else "edit_note"),
+        )
+
+    def compose_fields(self):
+        yield from super().compose_fields()
+        yield Button(self.app.t("copy_source"), id="source-copy")
+
+    def changes(self):
+        return {
+            field: self.query_one(f"#sub-{field}", Input).value.strip()
+            for field in ("name", "source")
+            if self.query_one(f"#sub-{field}", Input).value.strip() != self.subscription[field]
+        }
+
+    def can_submit(self):
+        return bool(self.changes())
+
+    def on_mount(self):
+        self.refresh_submit()
+
+    @on(Input.Changed)
+    def changed(self):
+        if self.is_mounted:
+            self.refresh_submit()
+
+    def refresh_submit(self):
+        button = self.query_one("#form-submit", Button)
+        changed = self.can_submit()
+        button.disabled = self.app.busy or not changed
+        button.label = self.app.t(
+            "save_restart" if changed and self.subscription["running"] else "save"
+        )
+
+    def save(self, values, form):
+        changes = self.changes()
+        self.app.operate(
+            self.app.t("edit"),
+            lambda: self.app.manager.edit_sub(
+                self.subscription["name"], rename=changes.get("name"),
+                source=changes.get("source"), progress=self.app.subscription_progress,
+            ),
+            form, focus=("#subs", values["sub-name"]),
+        )
+
+    @on(Button.Pressed, "#source-copy")
+    def copy_source(self, event):
+        event.stop()
+        self.app.copy_to_clipboard(self.query_one("#sub-source", Input).value)
+        self.app.notify(self.app.t("source_copied"))
+
+
 class MihomoApp(App):
     TITLE = "mihomo-py"
     SUB_TITLE = "Server proxy manager"
     ENABLE_COMMAND_PALETTE = False
-    READ_ONLY_BUTTONS = {"detail-close", "log-follow", "error-details"}
+    READ_ONLY_BUTTONS = {"detail-close", "source-copy", "log-follow", "error-details"}
     BINDINGS = [
         Binding("q", "quit", "退出"),
         Binding("ctrl+q", "quit", "退出", show=False, priority=True),
@@ -478,6 +555,7 @@ class MihomoApp(App):
                     yield Button(self.t("use"), id="use", variant="primary")
                     yield Button(self.t("update"), id="update")
                     yield Button(self.t("edit"), id="edit")
+                    yield Button(self.t("details"), id="sub-details")
                     yield Button(self.t("remove"), id="remove", variant="error")
             with TabPane(f"2 {self.t('nodes')}", id="nodes"):
                 with Horizontal(id="node-filters"):
@@ -623,19 +701,9 @@ class MihomoApp(App):
             return
         page = self.query_one(TabbedContent).active
         if page == "subscriptions" and self.current_sub():
-            sub = next(s for s in self.snapshot["subs"] if s["name"] == self.current_sub())
-            status = self.snapshot["status"]
-            self.show_dialog(
-                Details(
-                    self.t("sub_details"),
-                    (
-                        f"{self.label('name', sub['name'])}\n"
-                        f"{self.label('source', sub['source'])}\n"
-                        f"{self.label('updated', sub['updated_at'])}\n\n"
-                        f"{self.label('selected_sub', status['selected'] or '—')}\n"
-                        f"{self.label('running_sub', status['running_subscription'] or '—')}"
-                    ),
-                )
+            self.run_worker(
+                self.show_subscription(self.current_sub()),
+                group="subscription-dialog", exclusive=True,
             )
         elif page == "nodes" and self.current_node():
             node = next(
@@ -950,7 +1018,7 @@ class MihomoApp(App):
             update_restarts = (
                 bool(name)
                 and running
-                and name in (status["selected"], status["running_subscription"])
+                and name == status["running_subscription"]
             )
             use = self.query_one("#use", Button)
             use.label = self.t("use_restart") if use_restarts else self.t("use")
@@ -979,7 +1047,7 @@ class MihomoApp(App):
             toggle = self.query_one("#web-toggle", Button)
             toggle.label = self.t("web_stop") if gateway else self.t("web_start")
             disabled["web-toggle"] = dashboard_root() is None
-            for key in ("use", "update", "edit", "remove"):
+            for key in ("use", "update", "edit", "sub-details", "remove"):
                 disabled[key] = not self.current_sub()
             disabled["remove"] = not self.current_sub() or (
                 running
@@ -997,6 +1065,9 @@ class MihomoApp(App):
                     has_error = has_error and bool(form.query_one("#form-error", Static).content)
                 button.display = has_error
                 unavailable = not has_error
+            if button.id == "form-submit":
+                form = next(p for p in button.ancestors if isinstance(p, Form))
+                unavailable = not form.can_submit()
             button.disabled = unavailable or (self.busy and button.id not in self.READ_ONLY_BUTTONS)
         for widget in chain.from_iterable(
             screen.query("Input, Select") for screen in self.screen_stack
@@ -1167,6 +1238,7 @@ class MihomoApp(App):
             "#refresh": "refresh",
             "#add": "add",
             "#edit": "edit",
+            "#sub-details": "details",
             "#remove": "remove",
             "#select-node": "select_node",
             "#test-node": "test_latency",
@@ -1312,7 +1384,12 @@ class MihomoApp(App):
                 lambda: self.manager.put_sub(name, progress=self.subscription_progress),
             )
         elif button == "edit" and name:
-            self.run_worker(self.edit_source(name), group="edit-source", exclusive=True)
+            self.run_worker(
+                self.show_subscription(name, edit=True),
+                group="subscription-dialog", exclusive=True,
+            )
+        elif button == "sub-details":
+            self.action_details()
         elif button == "remove" and name:
             self.show_dialog(
                 Form(
@@ -1397,44 +1474,34 @@ class MihomoApp(App):
                 lambda: Controller(self.manager.engine, expected).test(node, url),
             )
 
-    async def edit_source(self, name):
+    def subscription_summary(self, sub):
+        return "\n".join([
+            self.label("updated", sub["updated_at"]),
+            self.t(
+                "selected_running", selected=self.t("yes" if sub["selected"] else "no"),
+                running=self.t("yes" if sub["running"] else "no"),
+            ),
+        ])
+
+    async def show_subscription(self, name, *, edit=False):
         try:
-            state = await asyncio.to_thread(self.manager.store.read)
+            sub = await asyncio.to_thread(self.manager.show_sub, name)
             if not self.is_running or self.busy or isinstance(self.screen, ModalScreen):
                 return
-            if name not in state["subs"]:
-                raise AppError("not_found", self.t("removed_refresh"), 3)
-            status = self.snapshot["status"]
-            restarting = status["running"] and name in (
-                status["selected"],
-                status["running_subscription"],
-            )
-            self.show_dialog(
-                Form(
-                    self.t("edit_source_title", name=name)
-                    + (self.t("restart_config") if restarting else ""),
-                    [
-                        (
-                            "sub-source",
-                            self.t("sub_source"),
-                            state["subs"][name]["source"],
-                            False,
-                        )
-                    ],
-                    lambda values, form: self.operate(
-                        self.t("edit"),
-                        lambda: self.manager.put_sub(
-                            name,
-                            values["sub-source"],
-                            progress=self.subscription_progress,
-                        ),
-                        form,
-                    ),
+            if edit:
+                self.show_dialog(SubscriptionEditor(self, sub))
+            else:
+                self.show_dialog(
+                    Details(
+                        self.t("sub_details"),
+                        f"{self.label('name', sub['name'])}\n{self.subscription_summary(sub)}\n\n"
+                        f"{self.label('source', sub['source'])}",
+                        source=sub["source"],
+                    )
                 )
-            )
         except Exception as error:
             if self.is_running:
-                self.show_error(error, operation=self.t("source"))
+                self.show_error(error, operation=self.t("edit" if edit else "sub_details"))
 
     async def show_web(self):
         try:

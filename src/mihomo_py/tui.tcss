@@ -74,7 +74,11 @@ Dialog { align: center middle; background: $background 85%; }
 .dialog-title { text-style: bold; margin-bottom: 1; }
 #form-fields { height: auto; max-height: 40vh; }
 .field-label { height: auto; color: $text-muted; }
+.edit-note { height: auto; color: $text-muted; margin-top: 1; }
 #form-fields Input, #form-fields Select { margin-bottom: 1; }
+SubscriptionEditor #form-fields Input { margin-bottom: 0; }
+SubscriptionEditor #dialog { height: 22; }
+SubscriptionEditor #form-fields { height: 1fr; min-height: 3; max-height: 100%; }
 #form-error { height: auto; max-height: 3; color: $error; margin: 1 0; }
 #form-error.progress { color: $accent; }
 #detail-scroll { height: auto; max-height: 50vh; margin-bottom: 1; }

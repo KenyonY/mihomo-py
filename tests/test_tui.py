@@ -11,7 +11,7 @@ from mihomo_py.controller import Controller
 from mihomo_py.errors import AppError, Message
 from mihomo_py.i18n import detect_system_language, translated_message
 from mihomo_py.manager import Manager
-from mihomo_py.tui import Details, Form, MihomoApp
+from mihomo_py.tui import Details, Form, MihomoApp, SubscriptionEditor
 
 pytestmark = pytest.mark.asyncio
 
@@ -338,7 +338,7 @@ async def test_subscription_click_browses_and_enter_applies(real_core, source):
         assert str(app.query_one("#update", Button).label) == "更新并应用"
         await pilot.click("#edit")
         await settled(app, pilot)
-        assert "配置变更将重启" in app.screen.heading
+        assert "配置变更将重启" in str(app.screen.query_one(".edit-note", Static).content)
         await pilot.press("escape")
         pid = real_core.status()["pid"]
         source.write_text(source.read_text() + "log-level: debug\n")
@@ -1118,3 +1118,127 @@ async def test_tun_inspection_denied_is_unverified_in_settings(tmp_path, monkeyp
         assert '实际接管：无法确认' in app.screen.notes
         assert 'IPv4 路由：无法确认' in app.screen.notes
         assert '--sudo tun status' in app.screen.notes
+
+
+@pytest.mark.parametrize("language", ["zh", "en"])
+async def test_subscription_details_and_editor_copy_full_source(
+    real_core, source, monkeypatch, language,
+):
+    real_core.put_sub("work", str(source), create=True)
+    state = real_core.store.read()
+    url = "https://example.com/" + "long-path/" * 30 + "?token=PRIVATE&literal=[bold]"
+    state["subs"]["work"]["source"] = url
+    state["language"] = language
+    real_core.store.save(state)
+    copied = []
+    monkeypatch.setattr("mihomo_py.clipboard.copy_external", copied.append)
+    app = MihomoApp(real_core)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await settled(app, pilot)
+        assert "PRIVATE" not in str(app.query_one("#subs", DataTable).get_cell("work", "2"))
+        await pilot.click("#sub-details")
+        await settled(app, pilot)
+        assert isinstance(app.screen, Details)
+        assert url in app.screen.content
+        assert app.screen.query_one("#source-copy").region.bottom <= 24
+        await pilot.click("#source-copy")
+        assert copied == [url]
+        await pilot.press("escape", "i")
+        await settled(app, pilot)
+        assert url in app.screen.content
+        await pilot.press("escape")
+        await pilot.click("#edit")
+        await settled(app, pilot)
+        form = app.screen
+        assert isinstance(form, SubscriptionEditor)
+        assert form.query_one("#sub-name", Input).value == "work"
+        assert form.query_one("#sub-source", Input).value == url
+        assert form.query_one("#form-submit", Button).disabled
+        app.action_refresh()
+        await settled(app, pilot)
+        assert form.query_one("#form-submit", Button).disabled
+        # Tab navigation scrolls the long form, keeping copy reachable at 80x24.
+        form.query_one("#sub-source", Input).focus()
+        await pilot.press("tab", "enter")
+        assert copied == [url, url]
+        assert form.query_one("#form-cancel").region.bottom <= 24
+        await pilot.press("escape")
+        assert real_core.store.read() == state
+
+
+@pytest.mark.parametrize("running", [False, True])
+@pytest.mark.parametrize("language", ["zh", "en"])
+async def test_subscription_editor_renames_without_fetch_and_restores_focus(
+    real_core, source, running, language,
+):
+    real_core.put_sub("work", str(source), create=True)
+    state = real_core.store.read()
+    state["language"] = language
+    real_core.store.save(state)
+    real_core.use("work")
+    if running:
+        real_core.start()
+    original = real_core.store.read()["subs"]["work"]
+    before = real_core.status()
+    source.write_text("not YAML: [")  # Pure renaming must use the saved configuration.
+    app = MihomoApp(real_core)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await settled(app, pilot)
+        await pilot.click("#edit")
+        await settled(app, pilot)
+        app.screen.query_one("#sub-name", Input).value = "office"
+        await pilot.pause()
+        button = app.screen.query_one("#form-submit", Button)
+        assert not button.disabled
+        assert str(button.label) == app.t("save_restart" if running else "save")
+        assert app.screen.query_one(".edit-note").region.bottom <= button.region.y
+        await pilot.click("#form-submit")
+        await settled(app, pilot)
+        assert not isinstance(app.screen, Form)
+        assert app.current_sub() == "office" and app.focused.id == "subs"
+        assert real_core.store.read()["subs"]["office"] == original
+        status = real_core.status()
+        assert status["selected"] == "office"
+        assert status["running"] == running
+        if running:
+            assert status["healthy"] and status["pid"] != before["pid"]
+            assert status["running_subscription"] == "office"
+
+
+@pytest.mark.parametrize("language", ["zh", "en"])
+async def test_subscription_editor_combined_failure_keeps_input_then_saves(
+    real_core, source, language,
+):
+    real_core.put_sub("work", str(source), create=True)
+    state = real_core.store.read()
+    state["language"] = language
+    real_core.store.save(state)
+    original = real_core.store.read()
+    replacement = source.with_name("replacement.yaml")
+    replacement.write_text("proxies: [{name: bad, type: invalid}]\n")
+    app = MihomoApp(real_core)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await settled(app, pilot)
+        await pilot.click("#edit")
+        await settled(app, pilot)
+        form = app.screen
+        form.query_one("#sub-name", Input).value = "office"
+        form.query_one("#sub-source", Input).value = str(replacement)
+        await pilot.pause()
+        await pilot.click("#form-submit")
+        await settled(app, pilot)
+        assert app.screen is form
+        assert form.query_one("#sub-name", Input).value == "office"
+        assert form.query_one("#sub-source", Input).value == str(replacement)
+        assert "mihomo" in str(form.query_one("#form-error", Static).content)
+        assert form.query_one("#form-submit").region.bottom <= 24
+        assert real_core.store.read() == original
+        replacement.write_text(source.read_text())
+        await pilot.click("#form-submit")
+        await settled(app, pilot)
+        assert not isinstance(app.screen, Form)
+        assert app.current_sub() == "office"
+        assert real_core.show_sub("office")["source"] == str(replacement)
+        assert real_core.store.read()["subs"]["office"]["cache_key"] == (
+            original["subs"]["work"]["cache_key"]
+        )
