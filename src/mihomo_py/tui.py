@@ -410,7 +410,9 @@ class MihomoApp(App):
     TITLE = "mihomo-py"
     SUB_TITLE = "Server proxy manager"
     ENABLE_COMMAND_PALETTE = False
-    READ_ONLY_BUTTONS = {"detail-close", "source-copy", "log-follow", "error-details"}
+    READ_ONLY_BUTTONS = {
+        "sub-details", "detail-close", "source-copy", "log-follow", "error-details",
+    }
     BINDINGS = [
         Binding("q", "quit", "退出"),
         Binding("ctrl+q", "quit", "退出", show=False, priority=True),
@@ -1486,7 +1488,7 @@ class MihomoApp(App):
     async def show_subscription(self, name, *, edit=False):
         try:
             sub = await asyncio.to_thread(self.manager.show_sub, name)
-            if not self.is_running or self.busy or isinstance(self.screen, ModalScreen):
+            if not self.is_running or (edit and self.busy) or isinstance(self.screen, ModalScreen):
                 return
             if edit:
                 self.show_dialog(SubscriptionEditor(self, sub))

@@ -1242,3 +1242,28 @@ async def test_subscription_editor_combined_failure_keeps_input_then_saves(
         assert real_core.store.read()["subs"]["office"]["cache_key"] == (
             original["subs"]["work"]["cache_key"]
         )
+
+
+async def test_subscription_details_remain_available_during_update(real_core, source, monkeypatch):
+    real_core.put_sub("work", str(source), create=True)
+    gate = threading.Event()
+    copied = []
+    monkeypatch.setattr("mihomo_py.clipboard.copy_external", copied.append)
+    app = MihomoApp(real_core)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await settled(app, pilot)
+        app.operate("更新订阅", lambda: gate.wait(20))
+        try:
+            await pilot.pause()
+            assert app.busy and app.query_one("#edit", Button).disabled
+            assert not app.query_one("#sub-details", Button).disabled
+            await pilot.click("#sub-details")
+            await pilot.pause()
+            assert isinstance(app.screen, Details)
+            await pilot.click("#source-copy")
+            assert copied == [str(source)]
+            assert app.busy
+            await pilot.press("escape")
+        finally:
+            gate.set()
+        await settled(app, pilot)
