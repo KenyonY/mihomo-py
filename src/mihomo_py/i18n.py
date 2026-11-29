@@ -269,10 +269,6 @@ MESSAGES = {
         "Configuration validated; applying and saving…",
     ),
     "stale_refresh": ("内核状态已变化，正在刷新。", "The core state changed; refreshing."),
-    "removed_refresh": (
-        "订阅已移除，请刷新后重试。",
-        "The subscription was removed. Refresh and try again.",
-    ),
     "ipv4_error": (
         "须为 IPv4 地址，例如 127.0.0.1 或 0.0.0.0。",
         "Use an IPv4 address, for example 127.0.0.1 or 0.0.0.0.",
@@ -387,6 +383,7 @@ BACKEND_MESSAGES = {
     "密钥保存失败，恢复旧实例也失败。": "Saving the key and restoring the previous instance both failed.",
     "订阅 {name} 已存在。": "Subscription {name} already exists.",
     "用 sub set 修改来源。": "Use sub set to change the source.",
+    "订阅已被替换，请关闭编辑窗口并重新打开。": "The subscription was replaced. Close and reopen the editor.",
     "无法删除正在使用的订阅。": "A subscription that is in use cannot be deleted.",
     "先 core stop 或 sub use 其他订阅。": "Run core stop, or use sub use to select another subscription first.",
     "监听地址须为 IPv4 地址，例如 0.0.0.0。": "The bind address must be an IPv4 address, for example 0.0.0.0.",

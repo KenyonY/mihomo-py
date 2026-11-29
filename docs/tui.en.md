@@ -28,6 +28,8 @@ Lists redact subscription URL paths and tokens. Click **Details** or press `i` t
 
 **Edit subscription** prefills both the name and complete source and saves their changes together. It also displays update time and selection/running state, with a **Copy source** button. Save is disabled until something changes; failures preserve your input, and success focuses the edited subscription. Renaming alone does not fetch the source or change its update time, and preserves node choices and provider/GEO caches. Renaming a running subscription or changing its configuration restarts the core; **Save and restart** and the explanatory text indicate the brief connection interruption. Editing other subscriptions does not switch the running instance. In small terminals, Tab or scroll to reach all fields and the copy button.
 
+Details copy the saved source; the editor copies the complete current input, including unsaved changes, without saving. If another terminal renames the subscription and reuses its old name, the original editor reports a conflict; close and reopen it to avoid editing a different subscription. Spaces in local filenames are preserved.
+
 ## Settings and Web access
 
 Click **设置** (Settings) to set the proxy port, management port, routing mode, and their independent IPv4 bind addresses. Modes are `rule`, `global`, and `direct`.

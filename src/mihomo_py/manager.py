@@ -2,6 +2,7 @@ import copy
 import fcntl
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -31,7 +32,8 @@ class Manager:
         self.engine = Engine(self.store.root, binary, timeout)
 
     def subscription(self, state, name=None):
-        name = name or state["selected"]
+        if name is None:
+            name = state["selected"]
         if not name or name not in state["subs"]:
             raise AppError(
                 "not_found",
@@ -54,13 +56,14 @@ class Manager:
             "updated_at": sub["updated_at"],
         }
 
-    def show_sub(self, name=None):
+    def show_sub(self, name=None, *, include_cache_key=False):
         state = self.store.read()
-        name, _ = self.subscription(state, name)
+        name, sub = self.subscription(state, name)
         running = self.engine.running()
         return {
             **self.describe(state, name, full_source=True),
             "running": bool(running and running["subscription"] == name),
+            **({"cache_key": sub["cache_key"]} if include_cache_key else {}),
         }
 
     def status(self):
@@ -423,20 +426,27 @@ class Manager:
             _, existing = self.subscription(old, name)
             return self.edit_sub(name, source=source or existing["source"], progress=progress)
         new = copy.deepcopy(old)
-        new["subs"][name] = self.read_sub(
-            source, old["settings"], "sub:" + uuid4().hex, progress=progress,
-        )
-        self.commit(new, subscription_change=(name, name))
+        sub = self._read_sub(source, "sub:" + uuid4().hex, progress=progress)
+        new["subs"][name] = sub
+        directory = self.engine.data_path(sub["cache_key"], parse(sub["content"]))
+        created = not directory.exists()
+        try:
+            self._validate_sub(sub, old["settings"], progress=progress)
+            # Adding does not apply a subscription, even if a stale process has the same name.
+            self.store.save(new)
+        except BaseException:
+            saved = self.store.read()["subs"].get(name)
+            committed = saved is not None and saved["cache_key"] == sub["cache_key"]
+            if created and not committed and directory.exists():
+                shutil.rmtree(directory)
+            raise
         return self.describe(new, name)
 
-    def read_sub(self, source, settings, cache_key, *, progress=None):
+    def _read_sub(self, source, cache_key, *, progress=None):
         source = normalize_source(source)
         if progress:
             progress("正在读取订阅来源…")
         content = fetch(source, progress=progress)
-        self.engine.validate(content, settings, cache_key, progress=progress)
-        if progress:
-            progress("配置校验通过，正在应用并保存订阅…")
         return {
             "source": source,
             "content": content,
@@ -444,11 +454,18 @@ class Manager:
             "cache_key": cache_key,
         }
 
-    def edit_sub(self, name, *, source=None, rename=None, progress=None):
+    def _validate_sub(self, sub, settings, *, progress=None):
+        self.engine.validate(sub["content"], settings, sub["cache_key"], progress=progress)
+        if progress:
+            progress("配置校验通过，正在应用并保存订阅…")
+
+    def edit_sub(self, name, *, source=None, rename=None, progress=None, expected_cache_key=None):
         """Call under the instance lock; commit a name/source edit as one change."""
         check_name(name)
         old = self.store.read()
         _, existing = self.subscription(old, name)
+        if expected_cache_key is not None and existing["cache_key"] != expected_cache_key:
+            raise AppError("subscription_changed", "订阅已被替换，请关闭编辑窗口并重新打开。", 5)
         target = name if rename is None else rename
         check_name(target)
         if target != name and target in old["subs"]:
@@ -457,7 +474,8 @@ class Manager:
             return self.describe(old, name)
         sub = existing
         if source is not None:
-            sub = self.read_sub(source, old["settings"], existing["cache_key"], progress=progress)
+            sub = self._read_sub(source, existing["cache_key"], progress=progress)
+            self._validate_sub(sub, old["settings"], progress=progress)
         new = copy.deepcopy(old)
         new["subs"] = {
             target if key == name else key: sub if key == name else value

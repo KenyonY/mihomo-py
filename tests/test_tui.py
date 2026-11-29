@@ -1161,6 +1161,12 @@ async def test_subscription_details_and_editor_copy_full_source(
         form.query_one("#sub-source", Input).focus()
         await pilot.press("tab", "enter")
         assert copied == [url, url]
+        form.query_one("#sub-source", Input).value = url + "-edited"
+        # Textual suppresses presses during the button's active effect.
+        await pilot.pause(form.query_one("#source-copy", Button).active_effect_duration)
+        form.query_one("#source-copy", Button).focus()
+        await pilot.press("enter")
+        assert copied[-1] == url + "-edited"
         assert form.query_one("#form-cancel").region.bottom <= 24
         await pilot.press("escape")
         assert real_core.store.read() == state
@@ -1267,3 +1273,60 @@ async def test_subscription_details_remain_available_during_update(real_core, so
         finally:
             gate.set()
         await settled(app, pilot)
+
+
+async def test_subscription_editor_rejects_replaced_identity(real_core, source):
+    real_core.put_sub("work", str(source), create=True)
+    app = MihomoApp(real_core)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await settled(app, pilot)
+        await pilot.click("#edit")
+        await settled(app, pilot)
+        form = app.screen
+        form.query_one("#sub-name", Input).value = "office"
+        with real_core.store.lock():
+            real_core.edit_sub("work", rename="original")
+            real_core.put_sub("work", str(source), create=True)
+        before = real_core.store.read()
+        await pilot.pause()
+        await pilot.click("#form-submit")
+        await settled(app, pilot)
+        assert app.screen is form
+        assert form.query_one("#sub-name", Input).value == "office"
+        assert app.last_error_exception.kind == "subscription_changed"
+        assert real_core.store.read() == before
+
+
+async def test_local_source_preserves_trailing_spaces_in_add_and_edit(real_core, source, command):
+    special = source.with_name("trailing.yaml ")
+    special.write_text(source.read_text())
+    command("sub", "add", "work", str(special))
+    original = real_core.store.read()["subs"]["work"]
+    special.unlink()  # Renaming must not read even the correct original path.
+    app = MihomoApp(real_core)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await settled(app, pilot)
+        await pilot.click("#edit")
+        await settled(app, pilot)
+        assert app.screen.query_one("#form-submit", Button).disabled
+        app.screen.query_one("#sub-name", Input).value = "office"
+        await pilot.pause()
+        await pilot.click("#form-submit")
+        await settled(app, pilot)
+        assert real_core.store.read()["subs"]["office"] == original
+        special.write_text(source.read_text())
+        await pilot.click("#add")
+        app.screen.query_one("#sub-name", Input).value = "added"
+        app.screen.query_one("#sub-source", Input).value = str(special)
+        await pilot.click("#form-submit")
+        await settled(app, pilot)
+        assert real_core.show_sub("added")["source"] == str(special)
+        replacement = source.with_name("replacement.yaml ")
+        replacement.write_text(source.read_text())
+        await pilot.click("#edit")
+        await settled(app, pilot)
+        app.screen.query_one("#sub-source", Input).value = str(replacement)
+        await pilot.pause()
+        await pilot.click("#form-submit")
+        await settled(app, pilot)
+        assert real_core.show_sub("added")["source"] == str(replacement)

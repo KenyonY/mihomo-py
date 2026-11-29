@@ -249,7 +249,9 @@ class Form(Dialog):
         if not self.app.busy:
             self.dismiss()
 
-    def __init__(self, title, fields, submit, *, choices=None, notes="", footer_note=""):
+    def __init__(
+        self, title, fields, submit, *, choices=None, notes="", footer_note="", verbatim_fields=(),
+    ):
         super().__init__()
         self.heading = title
         self.fields = fields
@@ -257,6 +259,7 @@ class Form(Dialog):
         self.choices = choices or {}
         self.notes = notes
         self.footer_note = footer_note
+        self.verbatim_fields = verbatim_fields
 
     def compose(self) -> ComposeResult:
         with Vertical(id="dialog"):
@@ -305,7 +308,9 @@ class Form(Dialog):
         values = {}
         for key, *_ in self.fields:
             widget = self.query_one(f"#{key}")
-            values[key] = str(widget.value).strip()
+            values[key] = str(widget.value)
+            if key not in self.verbatim_fields:
+                values[key] = values[key].strip()
             if not values[key]:
                 self.field_error(key, self.app.t("fill_field"))
                 return
@@ -356,6 +361,7 @@ class SubscriptionEditor(Form):
             self.save,
             notes=app.subscription_summary(sub),
             footer_note=app.t("edit_restart_note" if sub["running"] else "edit_note"),
+            verbatim_fields=("sub-source",),
         )
 
     def compose_fields(self):
@@ -363,10 +369,13 @@ class SubscriptionEditor(Form):
         yield Button(self.app.t("copy_source"), id="source-copy")
 
     def changes(self):
+        values = {
+            "name": self.query_one("#sub-name", Input).value.strip(),
+            # Spaces are valid in local filenames, including at the end.
+            "source": self.query_one("#sub-source", Input).value,
+        }
         return {
-            field: self.query_one(f"#sub-{field}", Input).value.strip()
-            for field in ("name", "source")
-            if self.query_one(f"#sub-{field}", Input).value.strip() != self.subscription[field]
+            field: value for field, value in values.items() if value != self.subscription[field]
         }
 
     def can_submit(self):
@@ -395,6 +404,7 @@ class SubscriptionEditor(Form):
             lambda: self.app.manager.edit_sub(
                 self.subscription["name"], rename=changes.get("name"),
                 source=changes.get("source"), progress=self.app.subscription_progress,
+                expected_cache_key=self.subscription["cache_key"],
             ),
             form, focus=("#subs", values["sub-name"]),
         )
@@ -1314,6 +1324,7 @@ class MihomoApp(App):
                     focus=("#subs", values["sub-name"]),
                     success=self.t("added"),
                 ),
+                verbatim_fields=("sub-source",),
             )
         )
 
@@ -1487,7 +1498,7 @@ class MihomoApp(App):
 
     async def show_subscription(self, name, *, edit=False):
         try:
-            sub = await asyncio.to_thread(self.manager.show_sub, name)
+            sub = await asyncio.to_thread(self.manager.show_sub, name, include_cache_key=edit)
             if not self.is_running or (edit and self.busy) or isinstance(self.screen, ModalScreen):
                 return
             if edit:

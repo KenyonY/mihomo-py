@@ -41,6 +41,9 @@ def test_full_sources_and_legacy_reads_do_not_write(command, tmp_path):
     assert (store.root / "state.json").read_bytes() == before
     command("sub", "use", "work")
     assert json.loads(command("sub", "show").stdout)["name"] == "work"
+    result = command("sub", "show", "", expected=3)
+    assert not result.stdout
+    assert "PRIVATE" not in result.stderr
 
 
 def test_rename_legacy_offline_preserves_cache_and_noop(command, tmp_path):
@@ -195,3 +198,30 @@ def test_edit_only_affects_target_even_when_selection_differs(real_core, source)
     assert status["running_subscription"] == "active"
     assert status["running_settings"]["mode"] == started["running_settings"]["mode"]
     assert status["healthy"]
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("failure", ["validation", "save"])
+def test_failed_creation_discards_only_new_cache(real_core, source, monkeypatch, failure):
+    real_core.put_sub("existing", str(source), create=True)
+    before = real_core.store.read()
+    root = real_core.store.root / "core-data"
+    historical = root / "historical-geo-variant"
+    historical.mkdir()
+    (historical / "provider.yaml").write_text("keep")
+    directories = set(root.iterdir())
+    if failure == "validation":
+        source.write_text("proxies: [{name: bad, type: invalid}]\n")
+    else:
+        def fail_save(_):
+            raise OSError("Injected save failure")
+
+        monkeypatch.setattr(real_core.store, "save", fail_save)
+    for _ in range(2):
+        with pytest.raises((AppError, OSError)):
+            real_core.put_sub("new", str(source), create=True)
+        assert real_core.store.read() == before
+        assert set(root.iterdir()) == directories
+        assert (historical / "provider.yaml").read_text() == "keep"
+    if failure == "validation":
+        assert real_core.engine.root.joinpath("validation.log").exists()
