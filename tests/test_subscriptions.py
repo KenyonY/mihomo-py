@@ -225,3 +225,96 @@ def test_failed_creation_discards_only_new_cache(real_core, source, monkeypatch,
         assert (historical / "provider.yaml").read_text() == "keep"
     if failure == "validation":
         assert real_core.engine.root.joinpath("validation.log").exists()
+
+
+@pytest.mark.parametrize("ending", ["\n", "\r\n"])
+def test_stdin_preserves_local_filename(command, real_core, source, ending):
+    special = source.with_name(source.name + " ")
+    special.write_text(source.read_text() + "log-level: warning\n")
+    command("sub", "add", "work", str(source))
+    command("sub", "set", "work", "-", input=str(special) + ending)
+    sub = real_core.store.read()["subs"]["work"]
+    assert sub["source"] == str(special)
+    assert sub["content"] == special.read_text()
+
+
+@pytest.mark.parametrize("character", [" ", "\t", "\n", "\x7f"])
+def test_invalid_url_errors_never_echo_credentials(command, tmp_path, character):
+    seed(tmp_path / "home")
+    result = command("sub", "set", "work",
+                     f"http://127.0.0.1/example?token=PUBLIC_DEMO{character}marker", expected=2)
+    assert json.loads(result.stderr)["error"] == "invalid_source"
+    assert not result.stdout
+    assert "PUBLIC_DEMO" not in result.stderr and "Traceback" not in result.stderr
+
+
+def test_http_protocol_error_is_sanitized(command, real_core, source, http_source):
+    command("sub", "add", "work", str(source))
+    before = real_core.store.read()
+    http_source["raw_response"] = b"PUBLIC_DEMO invalid status line\r\n\r\n"
+    result = command("sub", "set", "work", http_source["url"], expected=1)
+    assert json.loads(result.stderr)["error"] == "source_unavailable"
+    assert not result.stdout
+    assert "PUBLIC_DEMO" not in result.stderr and "Traceback" not in result.stderr
+    assert real_core.store.read() == before
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("committed", [False, True])
+def test_rename_interrupt_respects_state_commit_point(real_core, source, monkeypatch, committed):
+    real_core.put_sub("work", str(source), create=True)
+    real_core.use("work")
+    real_core.start()
+    before = real_core.store.read()
+    directory = real_core.engine.record()["data_dir"]
+    save = real_core.store.save
+
+    def interrupt(state):
+        if committed:
+            save(state)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(real_core.store, "save", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        real_core.edit_sub("work", rename="office")
+    expected = "office" if committed else "work"
+    assert real_core.status()["selected"] == expected
+    assert real_core.status()["running_subscription"] == expected
+    assert real_core.status()["healthy"]
+    assert real_core.engine.record()["data_dir"] == directory
+    if not committed:
+        assert real_core.store.read() == before
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("rollback", [False, True])
+def test_secret_change_retains_cache_if_core_exits_between_observations(
+    real_core, source, monkeypatch, rollback,
+):
+    real_core.put_sub("work", str(source), create=True)
+    real_core.use("work")
+    real_core.start()
+    real_core.edit_sub("work", rename="office")
+    original = real_core.engine.record()
+    replace = real_core.engine.replace_runtime
+
+    def exit_before_replace(*args, **kwargs):
+        real_core.engine.stop()
+        return replace(*args, **kwargs)
+
+    monkeypatch.setattr(real_core.engine, "replace_runtime", exit_before_replace)
+    if rollback:
+        from mihomo_py import manager as module
+
+        def fail_secret(*_):
+            raise OSError("Injected secret save failure")
+
+        monkeypatch.setattr(module, "atomic_write", fail_secret)
+        with pytest.raises(OSError):
+            real_core.set_secret("new-secret")
+        assert real_core.engine.record()["secret"] == original["secret"]
+    else:
+        real_core.set_secret("new-secret")
+        assert real_core.engine.record()["secret"] == "new-secret"
+    assert real_core.engine.record()["data_dir"] == original["data_dir"]
+    assert real_core.status()["healthy"]

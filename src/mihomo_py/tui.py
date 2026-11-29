@@ -276,7 +276,7 @@ class Form(Dialog):
 
     def compose_fields(self):
         if self.notes:
-            yield Static(self.notes, markup=False)
+            yield Static(self.notes, id="form-summary", markup=False)
         for key, label, value, password in self.fields:
             yield Static(label, markup=False, classes="field-label")
             if key in self.choices:
@@ -399,15 +399,31 @@ class SubscriptionEditor(Form):
 
     def save(self, values, form):
         changes = self.changes()
+
+        def edit():
+            try:
+                return self.app.manager.edit_sub(
+                    self.subscription["name"], rename=changes.get("name"),
+                    source=changes.get("source"), progress=self.app.subscription_progress,
+                    expected_cache_key=self.subscription["cache_key"],
+                    allow_restart=self.subscription["running"],
+                )
+            except AppError as error:
+                if error.kind == "restart_required":
+                    self.app.call_from_thread(self.confirm_restart)
+                raise
+
         self.app.operate(
-            self.app.t("edit"),
-            lambda: self.app.manager.edit_sub(
-                self.subscription["name"], rename=changes.get("name"),
-                source=changes.get("source"), progress=self.app.subscription_progress,
-                expected_cache_key=self.subscription["cache_key"],
-            ),
+            self.app.t("edit"), edit,
             form, focus=("#subs", values["sub-name"]),
         )
+
+    def confirm_restart(self):
+        self.subscription["running"] = True
+        self.notes = self.app.subscription_summary(self.subscription)
+        self.query_one("#form-summary", Static).update(self.notes)
+        self.query_one(".edit-note", Static).update(self.app.t("edit_restart_note"))
+        self.refresh_submit()
 
     @on(Button.Pressed, "#source-copy")
     def copy_source(self, event):

@@ -30,6 +30,8 @@ Lists redact subscription URL paths and tokens. Click **Details** or press `i` t
 
 Details copy the saved source; the editor copies the complete current input, including unsaved changes, without saving. If another terminal renames the subscription and reuses its old name, the original editor reports a conflict; close and reopen it to avoid editing a different subscription. Spaces in local filenames are preserved.
 
+If another terminal starts the subscription while its editor is open, the first save retains the draft and updates the running state and **Save and restart** notice. Save again to confirm the restart.
+
 ## Settings and Web access
 
 Click **设置** (Settings) to set the proxy port, management port, routing mode, and their independent IPv4 bind addresses. Modes are `rule`, `global`, and `direct`.

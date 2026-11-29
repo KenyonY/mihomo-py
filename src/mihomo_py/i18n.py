@@ -384,6 +384,8 @@ BACKEND_MESSAGES = {
     "订阅 {name} 已存在。": "Subscription {name} already exists.",
     "用 sub set 修改来源。": "Use sub set to change the source.",
     "订阅已被替换，请关闭编辑窗口并重新打开。": "The subscription was replaced. Close and reopen the editor.",
+    "订阅已启动，保存将重启。确认后请再次保存。": "The subscription has started; saving will restart it. Review and save again to confirm.",
+    "订阅 URL 中的空格和控制字符必须进行百分号编码。": "Spaces and control characters in subscription URLs must be percent-encoded.",
     "无法删除正在使用的订阅。": "A subscription that is in use cannot be deleted.",
     "先 core stop 或 sub use 其他订阅。": "Run core stop, or use sub use to select another subscription first.",
     "监听地址须为 IPv4 地址，例如 0.0.0.0。": "The bind address must be an IPv4 address, for example 0.0.0.0.",

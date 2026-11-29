@@ -1330,3 +1330,35 @@ async def test_local_source_preserves_trailing_spaces_in_add_and_edit(real_core,
         await pilot.click("#form-submit")
         await settled(app, pilot)
         assert real_core.show_sub("added")["source"] == str(replacement)
+
+
+async def test_editor_reconfirms_restart_after_external_start(real_core, source):
+    real_core.put_sub("work", str(source), create=True)
+    real_core.use("work")
+    app = MihomoApp(real_core)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await settled(app, pilot)
+        await pilot.click("#edit")
+        await settled(app, pilot)
+        form = app.screen
+        form.query_one("#sub-name", Input).value = "office"
+        await pilot.pause()
+        assert str(form.query_one("#form-submit", Button).label) == "保存"
+        with real_core.store.lock():
+            started = real_core.start()
+        await pilot.click("#form-submit")
+        await settled(app, pilot)
+        assert app.screen is form
+        assert app.last_error_exception.kind == "restart_required"
+        assert real_core.status()["pid"] == started["pid"]
+        assert real_core.status()["selected"] == "work"
+        assert form.query_one("#sub-name", Input).value == "office"
+        button = form.query_one("#form-submit", Button)
+        assert str(button.label) == "保存并重启"
+        assert "运行：是" in str(form.query_one("#form-summary", Static).content)
+        await pilot.pause(button.active_effect_duration)
+        await pilot.click("#form-submit")
+        await settled(app, pilot)
+        assert not isinstance(app.screen, Form)
+        assert real_core.status()["running_subscription"] == "office"
+        assert real_core.status()["pid"] != started["pid"]

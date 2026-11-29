@@ -1,4 +1,5 @@
 import copy
+import http.client
 import re
 import urllib.error
 import urllib.parse
@@ -21,6 +22,9 @@ def check_name(name):
 
 def normalize_source(source):
     if "://" in source:
+        if any(character.isspace() or ord(character) < 32 or ord(character) == 127
+               for character in source):
+            raise AppError("invalid_source", "订阅 URL 中的空格和控制字符必须进行百分号编码。", 2)
         try:
             url = urllib.parse.urlsplit(source)
             if (
@@ -85,7 +89,7 @@ def _fetch_once(source):
         ) from exc
     except PermissionError:
         raise
-    except (OSError, urllib.error.URLError, ValueError) as exc:
+    except (OSError, urllib.error.URLError, ValueError, http.client.HTTPException) as exc:
         if isinstance(getattr(exc, "reason", None), TimeoutError):
             raise AppError(
                 "download_timeout", "连接订阅来源超时，尚未取得配置。", retryable=True

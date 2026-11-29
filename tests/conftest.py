@@ -82,6 +82,9 @@ def http_source():
 
         def do_GET(self):
             state["requests"].append((self.path, self.headers.get("User-Agent")))
+            if "raw_response" in state:
+                self.wfile.write(state["raw_response"])
+                return
             self.send_response(state["status"])
             self.end_headers()
             self.wfile.write(state["content"])

@@ -195,7 +195,7 @@ def read_source(source):
     if source == "-":
         if sys.stdin.isatty():
             raise AppError("missing_source", "请通过管道从 stdin 提供订阅地址或文件路径。", 2)
-        source = sys.stdin.readline().strip()
+        source = sys.stdin.readline().removesuffix("\n").removesuffix("\r")
     if not source:
         raise AppError("missing_source", "订阅来源不能为空。", 2)
     return normalize_source(source)

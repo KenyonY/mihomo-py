@@ -348,7 +348,7 @@ class Manager:
 
     def commit(self, new, *, subscription_change=None):
         running = self.engine.running()
-        replaced = False
+        replacement_required = False
         previous = self.engine.runtime_path.read_text() if running else None
         name = new["selected"]
         settings = new["settings"]
@@ -360,21 +360,30 @@ class Manager:
         if running and name:
             _, sub = self.subscription(new, name)
             digest = fingerprint(sub["content"], settings)
-            if running["subscription"] != name or running["fingerprint"] != digest:
-                self.engine.replace(sub["content"], settings, name, cache_key=sub["cache_key"])
-                replaced = True
+            replacement_required = (
+                running["subscription"] != name or running["fingerprint"] != digest
+            )
         try:
+            if replacement_required:
+                self.engine.replace(sub["content"], settings, name, cache_key=sub["cache_key"])
             self.store.save(new)
-        except OSError:
-            if replaced:
-                self.engine.restore_runtime(
-                    previous,
-                    running["subscription"],
-                    running["settings"],
-                    running["fingerprint"],
-                    running["secret"],
-                    data_directory=running["data_dir"],
+        except BaseException:
+            # Ctrl-C may arrive before or after the atomic rename commit point.
+            if replacement_required and self.store.read() != new:
+                actual = self.engine.running()
+                restored = actual and all(
+                    actual[key] == running[key]
+                    for key in ("subscription", "settings", "fingerprint", "secret", "data_dir")
                 )
+                if not restored:
+                    self.engine.restore_runtime(
+                        previous,
+                        running["subscription"],
+                        running["settings"],
+                        running["fingerprint"],
+                        running["secret"],
+                        data_directory=running["data_dir"],
+                    )
             raise
 
     def set_secret(self, secret):
@@ -394,6 +403,7 @@ class Manager:
             self.engine.replace_runtime(
                 yaml.safe_dump(config, allow_unicode=True, sort_keys=False),
                 old["subscription"], old["settings"], old["fingerprint"], secret,
+                data_directory=old["data_dir"],
             )
         try:
             atomic_write(self.store.root / "controller-secret", secret + "\n")
@@ -403,6 +413,7 @@ class Manager:
                     self.engine.replace_runtime(
                         previous, old["subscription"], old["settings"],
                         old["fingerprint"], old["secret"],
+                        data_directory=old["data_dir"],
                     )
                 except Exception as failure:
                     raise AppError(
@@ -459,7 +470,10 @@ class Manager:
         if progress:
             progress("配置校验通过，正在应用并保存订阅…")
 
-    def edit_sub(self, name, *, source=None, rename=None, progress=None, expected_cache_key=None):
+    def edit_sub(
+        self, name, *, source=None, rename=None, progress=None, expected_cache_key=None,
+        allow_restart=True,
+    ):
         """Call under the instance lock; commit a name/source edit as one change."""
         check_name(name)
         old = self.store.read()
@@ -472,6 +486,10 @@ class Manager:
             raise AppError("already_exists", Message("订阅 {name} 已存在。", name=target), 5)
         if source is None and target == name:
             return self.describe(old, name)
+        if not allow_restart:
+            running = self.engine.running()
+            if running and running["subscription"] == name:
+                raise AppError("restart_required", "订阅已启动，保存将重启。确认后请再次保存。", 5)
         sub = existing
         if source is not None:
             sub = self._read_sub(source, existing["cache_key"], progress=progress)
