@@ -28,12 +28,11 @@ mihomo-py web serve --port 19090
 
 ## 操作与行为
 
-- 登录密钥：右上角「设置」中填写新密钥并确认，支持 1–256 个可见 ASCII 字符，不含空格。Web、管理 API 和 TUI 查看入口共用密钥；当前浏览器保持登录，其他浏览器需重新登录。运行中保存会重启内核并保留订阅与节点选择；失败恢复旧密钥和实例。内核停止时也能修改，下次启动使用新密钥。
-- 添加：填写名称、HTTP(S) 订阅地址或服务器 YAML 路径，下载与真实内核校验成功后保存。
-- 修改来源、更新：复用 CLI/TUI 校验、缓存和事务逻辑，失败保留旧配置。
-- 切换：与 TUI/CLI 同步；运行中会重启应用新订阅，失败恢复原实例。停止时只改变选中项，再点击「启动内核」。
-- 删除：页面需确认，正在使用的订阅不能删除，先切换或停止内核。
-- 启动 / 停止内核：Web 服务继续运行，登录密钥保持不变。
+- 登录密钥：在「设置」页填写新密钥并确认，支持 8–256 个可见 ASCII 字符，不含空格；认证接口内置按来源 IP 的滑动窗口防爆破限流（超限返回 429）。Web、管理 API 和 TUI 查看入口共用密钥；当前浏览器保持登录，其他浏览器需重新登录。运行中保存会重启内核并保留订阅与节点选择；失败恢复旧密钥和实例。内核停止时也能修改，下次启动使用新密钥。
+- 本机设置与模式热切：可在「设置」页修改监听地址、端口、NO_PROXY、代理账密认证，或直接在订阅页顶栏零中断热切换 `RULE / GLOBAL / DIRECT` 模式；内核控制区支持启动、重启与停止。
+- 添加、编辑与改名：支持修改名称、来源与拉取方式（直连 / 自动回退 / 经当前代理）；订阅卡片自动展示 `Subscription-Userinfo` 流量进度与到期日期。
+- 覆写规则与日志：内置「覆写规则」YAML 编辑器（全局或按订阅，经真实内核校验）与「内核日志」查看页；右上角支持中/英文切换。
+- 后台 CLI 启停：除 `web serve` 前台运行外，支持 `mihomo-py web start / stop / status` 管理后台 Web 进程。
 
 普通列表隐藏 URL 的路径、查询参数和配置原文；「修改来源」在登录后读取完整地址。密钥持有者拥有本实例的管理员权限，包括下载订阅、读取服务器 YAML 路径。通过可信局域网或 Tailscale 使用。
 
@@ -46,14 +45,17 @@ React / Tailwind CSS / TypeScript 源码在 `web/frontend/`，构建结果和许
 | 方法 | 路径 | 含义 |
 | --- | --- | --- |
 | GET | `/subscriptions` | 列表与内核状态，不返回密钥 |
-| POST | `/subscriptions` | 添加，JSON `{name, source}` |
+| POST | `/subscriptions` | 添加，JSON `{name, source, proxy?}` |
 | GET | `/subscriptions/{name}/source` | 读取完整来源 |
-| PATCH | `/subscriptions/{name}` | 修改，JSON `{source}` |
-| POST | `/subscriptions/{name}/update` | 更新缓存 |
+| PATCH | `/subscriptions/{name}` | 编辑来源或改名，JSON `{source?, rename?, proxy?}` |
+| POST | `/subscriptions/{name}/update` | 更新缓存，可选 JSON `{proxy?}` |
 | POST | `/subscriptions/{name}/use` | 选择 / 切换 |
 | DELETE | `/subscriptions/{name}` | 删除 |
-| POST | `/core/start`、`/core/stop` | 启动 / 停止内核 |
-| PUT | `/settings/secret` | 修改共用登录密钥，JSON `{secret}`，响应不返回密钥 |
+| POST | `/core/start`、`/core/restart`、`/core/stop` | 启动 / 重启 / 停止内核 |
+| GET / PATCH | `/settings` | 查看或修改本机设置（仅改 `mode` 零中断热切换） |
+| PUT | `/settings/secret` | 修改共用登录密钥（8–256 字符），响应不返回密钥 |
+| GET | `/logs?lines=200` | 读取最近 N 行内核日志 |
+| GET / PUT | `/override?sub=` | 查看或校验保存全局/订阅级 YAML 覆写 |
 
 写操作在工作线程中执行，使用与 CLI/TUI 相同的实例锁。锁忙返回 409 / `busy`，校验错误返回 400，未找到返回 404。浏览器断开不会中止已执行到后台的保存或重启事务。
 

@@ -48,27 +48,32 @@ zsh 使用 `read -rs 'SUB_URL?订阅 URL: '`。也可直接传入 URL：
 | 命令 | 行为 |
 |---|---|
 | `tui` | 打开交互终端界面 |
-| `sub add NAME SOURCE` | 读取来源、内核校验成功后保存；不会自动选择或启动 |
-| `sub list` | 显示当前选择、来源和更新时间；隐藏 URL 路径及令牌 |
+| `sub add NAME SOURCE [--proxy MODE]` | 读取来源、内核校验成功后保存；支持 `--proxy direct/core/auto/URL` |
+| `sub list` | 显示当前选择、来源、流量/到期（如有）和更新时间；隐藏 URL 路径及令牌 |
 | `sub list --full-source` | 批量显示完整来源地址，包括路径及令牌 |
-| `sub show [NAME]` | 查看完整来源、更新时间、选中及运行状态；省略名称时查看已选订阅 |
-| `sub set NAME [SOURCE] [--rename NEW_NAME]` | 修改来源、名称或两者；失败保留旧订阅 |
-| `sub update [NAME]` | 重新读取来源；省略名称时更新当前订阅 |
+| `sub show [NAME]` | 查看完整来源、流量/到期、更新时间、选中及运行状态；省略名称时查看已选订阅 |
+| `sub set NAME [SOURCE] [--rename NEW_NAME] [--proxy MODE]` | 修改来源、名称或两者；失败保留旧订阅 |
+| `sub update [NAME] [--proxy MODE]` | 重新读取来源；省略名称时更新当前订阅 |
 | `sub use NAME` | 选择已缓存订阅；运行中则校验并重启，停止时只保存选择 |
-| `sub remove NAME --yes` | 删除订阅记录和缓存原文；不能删除运行中的订阅 |
-| `config show` | 查看本机设置 |
-| `config set --proxy-port 17897 --controller-port 19090 --mode rule` | 修改设置；运行中自动重启生效 |
+| `sub remove NAME --yes` | 删除订阅记录、缓存原文及无引用的孤立 `core-data` 目录 |
+| `override show/set/clear [--sub NAME]` | 管理全局或订阅级 YAML 规则/配置覆写（更新订阅后保留） |
+| `config show [--show-secrets]` | 查看本机设置（默认脱敏代理认证） |
+| `config set --proxy-port 17897 --mode rule [--proxy-auth user:pass]` | 修改设置；仅切模式零中断热生效，其余变更自动重启并在失败时回滚 |
 | `core start` | 从当前缓存后台启动；已健康运行则不重复启动 |
+| `core run [--with-web] [--auto-update-hours N]` | 前台阻塞托管内核（适用于 systemd / launchd / `docker run -d`） |
 | `core restart` | 校验后重启；不刷新订阅 |
 | `core stop` | 停止本实例；重复执行安全 |
 | `core status` | 显示 PID、健康状态、已选订阅、实际运行订阅和设置 |
-| `core logs [--lines 100] [--follow]` | 查看内核日志 |
+| `core connections [--limit 20]` | 查看活跃连接、命中规则与累计上下行流量 |
+| `core logs [--lines 100] [--follow]` | 查看内核日志（尾部按块读取，自动按 10 MiB 轮转） |
 | `core web` | 显示面板地址和登录密钥，须安装 `[web]` |
-| `web serve` | 前台运行 Web 订阅管理与节点统一入口，默认 `0.0.0.0:9091` |
+| `web serve / start / stop / status` | 前台或后台启停 Web 管理服务，查看运行状态 |
 | `web secret` | 查看 Web/API 登录密钥，内核停止时也可用 |
+| `service render / install / uninstall / status` | 预览并管理 Linux `systemd` / macOS `launchd` 开机自启服务 |
+| `proxy env / run / check` | 输出 Shell 代理变量、单命令代理执行或探测出口连通性与延迟 |
 | `node list [--group GROUP]` | 列出代理组，或指定组的节点、选择和最近延迟 |
 | `node use NAME --group GROUP` | 按完整名称切换手动组节点，无需重启 |
-| `node test NAME [--url URL] [--timeout-ms 5000]` | 测量一个节点的 HTTP 延迟，默认超时 5 秒 |
+| `node test [NAME \| --group GROUP] [--sort delay]` | 测量单节点或整组并发 HTTP 延迟，支持按延迟升序排序 |
 
 订阅修改、配置修改、节点切换 / 测速及内核启动 / 重启 / 停止命令支持 `--dry-run`，输出 JSON 操作计划，退出码为 10。它不下载、不校验内核配置、不创建目录，因此只表示操作意图，不保证实际执行成功。终端删除会询问确认；管道中必须明确传入 `--yes`。
 
