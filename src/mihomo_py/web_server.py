@@ -14,9 +14,9 @@ from aiohttp import ClientError, ClientSession, ClientTimeout, WSMsgType, web
 
 from .bundle import dashboard_root, seed_dashboard
 from .config import check_name
-from .engine import process_identity
+from .engine import process_identity, read_tail_lines
 from .errors import AppError
-from .store import atomic_write, controller_address
+from .store import atomic_write, controller_address, redact_settings
 
 API = "/mihomo-py/api"
 CSP = (
@@ -211,17 +211,31 @@ def create_app(manager, *, host=None, port=None, max_auth_failures=15, auth_wind
 
         return web.json_response(await asyncio.to_thread(execute))
 
-    async def body(request, fields):
+    async def body(request, required, optional=()):
         try:
             value = await request.json()
         except (json.JSONDecodeError, UnicodeDecodeError):
             raise AppError("invalid_request", "需要 JSON 对象。", 2) from None
+        allowed = set(required) | set(optional)
         if (
             not isinstance(value, dict)
-            or set(value) != set(fields)
-            or not all(isinstance(value[key], str) and value[key].strip() for key in fields)
+            or not set(required).issubset(value)
+            or not set(value).issubset(allowed)
+            or not all(isinstance(value[key], str) and value[key].strip() for key in value)
         ):
             raise AppError("invalid_request", "字段须为非空字符串。", 2)
+        return value
+
+    async def optional_json(request):
+        raw = await request.read()
+        if not raw.strip():
+            return {}
+        try:
+            value = json.loads(raw.decode("utf-8"))
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            raise AppError("invalid_request", "需要 JSON 对象。", 2) from None
+        if not isinstance(value, dict):
+            raise AppError("invalid_request", "需要 JSON 对象。", 2)
         return value
 
     def name(request):
@@ -239,10 +253,13 @@ def create_app(manager, *, host=None, port=None, max_auth_failures=15, auth_wind
         )
 
     async def add(request):
-        value = await body(request, ("name", "source"))
+        value = await body(request, ("name", "source"), optional=("proxy",))
         return await call(
             request,
-            lambda: manager.put_sub(value["name"], value["source"], create=True), mutate=True
+            lambda: manager.put_sub(
+                value["name"], value["source"], create=True, proxy=value.get("proxy", "direct")
+            ),
+            mutate=True,
         )
 
     async def source(request):
@@ -256,14 +273,31 @@ def create_app(manager, *, host=None, port=None, max_auth_failures=15, auth_wind
 
     async def edit(request):
         subscription = name(request)
-        value = await body(request, ("source",))
+        value = await body(request, (), optional=("source", "rename", "proxy"))
+        if "source" not in value and "rename" not in value:
+            raise AppError("invalid_request", "至少提供 source 或 rename。", 2)
         return await call(
-            request, lambda: manager.put_sub(subscription, value["source"]), mutate=True
+            request,
+            lambda: manager.edit_sub(
+                subscription,
+                source=value.get("source"),
+                rename=value.get("rename"),
+                proxy=value.get("proxy", "direct"),
+            ),
+            mutate=True,
         )
 
     async def update(request):
         subscription = name(request)
-        return await call(request, lambda: manager.put_sub(subscription), mutate=True)
+        payload = await optional_json(request)
+        if not set(payload).issubset({"proxy"}):
+            raise AppError("invalid_request", "包含不支持的字段。", 2)
+        proxy = payload.get("proxy", "direct")
+        if not isinstance(proxy, str) or not proxy.strip():
+            raise AppError("invalid_request", "proxy 须为非空字符串。", 2)
+        return await call(
+            request, lambda: manager.put_sub(subscription, proxy=proxy), mutate=True
+        )
 
     async def use(request):
         subscription = name(request)
@@ -276,8 +310,75 @@ def create_app(manager, *, host=None, port=None, max_auth_failures=15, auth_wind
     async def start(request):
         return await call(request, manager.start, mutate=True)
 
+    async def restart(request):
+        return await call(request, lambda: manager.start(restart=True), mutate=True)
+
     async def stop(request):
         return await call(request, lambda: {"stopped": manager.engine.stop()}, mutate=True)
+
+    async def get_settings(request):
+        return await call(
+            request,
+            lambda: {
+                "settings": redact_settings(manager.store.read()["settings"]),
+                "tun_status": manager.tun_status(),
+            },
+        )
+
+    async def patch_settings(request):
+        payload = await optional_json(request)
+        allowed = {
+            "host", "controller_host", "proxy_port", "controller_port",
+            "mode", "no_proxy", "proxy_auth",
+        }
+        if not payload or not set(payload).issubset(allowed):
+            raise AppError("invalid_request", "请提供有效的本机设置字段。", 2)
+        values = {}
+        for key, val in payload.items():
+            if key in ("proxy_port", "controller_port"):
+                if type(val) is not int or not 1 <= val <= 65535:
+                    raise AppError("invalid_request", "端口须为 1–65535 的整数。", 2)
+            elif not isinstance(val, str):
+                raise AppError("invalid_request", f"{key} 须为字符串。", 2)
+            values[key] = val
+        return await call(
+            request, lambda: redact_settings(manager.configure(values)), mutate=True
+        )
+
+    async def get_logs(request):
+        raw_lines = request.query.get("lines", "200")
+        try:
+            lines = int(raw_lines)
+        except ValueError as exc:
+            raise AppError("invalid_request", "lines 须为整数。", 2) from exc
+        lines = max(1, min(2000, lines))
+
+        def read_logs():
+            path = manager.engine.log_path
+            if not path.exists():
+                return {"lines": []}
+            return {"lines": [line.rstrip("\n") for line in read_tail_lines(path, lines)]}
+
+        return await call(request, read_logs)
+
+    async def get_override(request):
+        sub_name = request.query.get("sub") or None
+        if sub_name is not None:
+            check_name(sub_name)
+        return await call(request, lambda: manager.get_override(sub_name))
+
+    async def put_override(request):
+        sub_name = request.query.get("sub") or None
+        if sub_name is not None:
+            check_name(sub_name)
+        payload = await optional_json(request)
+        if set(payload) != {"content"} or not isinstance(payload["content"], str):
+            raise AppError("invalid_request", "需要包含字符串字段 content。", 2)
+        return await call(
+            request,
+            lambda: manager.set_override(payload["content"], name=sub_name),
+            mutate=True,
+        )
 
     async def set_secret(request):
         value = await body(request, ("secret",))
@@ -375,8 +476,14 @@ def create_app(manager, *, host=None, port=None, max_auth_failures=15, auth_wind
             web.post(API + "/subscriptions/{name}/use", use),
             web.delete(API + "/subscriptions/{name}", remove),
             web.post(API + "/core/start", start),
+            web.post(API + "/core/restart", restart),
             web.post(API + "/core/stop", stop),
+            web.get(API + "/settings", get_settings),
+            web.patch(API + "/settings", patch_settings),
             web.put(API + "/settings/secret", set_secret),
+            web.get(API + "/logs", get_logs),
+            web.get(API + "/override", get_override),
+            web.put(API + "/override", put_override),
         ]
     )
     app.router.add_static("/assets/", portal / "assets", follow_symlinks=False)

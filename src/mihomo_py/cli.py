@@ -670,6 +670,56 @@ def web_serve(ctx, host, port):
     )
 
 
+@web.command("start")
+@click.option(
+    "--host", callback=host_option, help="Web 服务监听 IPv4 地址；省略时跟随管理监听地址。"
+)
+@click.option("--port", default=9091, show_default=True, type=click.IntRange(1, 65535))
+@click.option("--dry-run", is_flag=True)
+@click.pass_context
+def web_start(ctx, host, port, dry_run):
+    """后台启动 Web 管理服务；退出终端后继续运行。"""
+    target = {"host": host, "port": port}
+    if dry_run:
+        emit({"action": "web.start", "target": target, "executed": False}, "json")
+        ctx.exit(10)
+    emit(ctx.obj["manager"].start_web(host=host, port=port), ctx.obj["format"])
+
+
+@web.command("stop")
+@click.option("--dry-run", is_flag=True)
+@click.pass_context
+def web_stop(ctx, dry_run):
+    """停止后台 Web 管理服务；不影响运行中的 mihomo 内核。"""
+    if dry_run:
+        emit({"action": "web.stop", "target": {}, "executed": False}, "json")
+        ctx.exit(10)
+    emit({"stopped": ctx.obj["manager"].stop_web()}, ctx.obj["format"])
+
+
+@web.command("status")
+@click.pass_context
+def web_status(ctx):
+    """查看后台 Web 管理服务状态（不输出登录密钥）。"""
+    manager = ctx.obj["manager"]
+    gateway = manager.web_gateway()
+    if not gateway:
+        emit({"running": False, "pid": None, "listen_host": None, "port": None, "url": None},
+             ctx.obj["format"])
+        return
+    address = "127.0.0.1" if gateway["host"] == "0.0.0.0" else gateway["host"]
+    emit(
+        {
+            "running": True,
+            "pid": gateway["pid"],
+            "listen_host": gateway["host"],
+            "port": gateway["port"],
+            "url": f"http://{address}:{gateway['port']}/",
+        },
+        ctx.obj["format"],
+    )
+
+
 @web.command("secret")
 @click.pass_context
 def web_secret(ctx):
