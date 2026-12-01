@@ -3,8 +3,11 @@
 import asyncio
 import json
 import logging
+import math
 import os
 import secrets
+import time
+from collections import OrderedDict, deque
 from contextlib import suppress
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, WSMsgType, web
@@ -30,12 +33,57 @@ def secure(response):
     return response
 
 
-def create_app(manager, *, host=None, port=None):
+class AuthRateLimiter:
+    """Sliding-window authentication failure limiter per client IP."""
+
+    def __init__(self, max_failures=15, window=60.0, max_entries=1024):
+        self.max_failures = max_failures
+        self.window = window
+        self.max_entries = max_entries
+        self._failures = OrderedDict()
+
+    def _prune(self, bucket, now):
+        cutoff = now - self.window
+        while bucket and bucket[0] <= cutoff:
+            bucket.popleft()
+
+    def retry_after(self, key):
+        now = time.monotonic()
+        bucket = self._failures.get(key)
+        if not bucket:
+            return 0.0
+        self._prune(bucket, now)
+        if not bucket:
+            self._failures.pop(key, None)
+            return 0.0
+        if len(bucket) >= self.max_failures:
+            return max(0.0, self.window - (now - bucket[0]))
+        return 0.0
+
+    def record_failure(self, key):
+        now = time.monotonic()
+        bucket = self._failures.get(key)
+        if bucket is None:
+            if len(self._failures) >= self.max_entries:
+                self._failures.popitem(last=False)
+            bucket = deque()
+            self._failures[key] = bucket
+        else:
+            self._failures.move_to_end(key)
+        self._prune(bucket, now)
+        bucket.append(now)
+
+    def clear(self, key):
+        self._failures.pop(key, None)
+
+
+def create_app(manager, *, host=None, port=None, max_auth_failures=15, auth_window=60.0):
     root = dashboard_root()
     if root is None:
         raise AppError("web_missing", "尚未安装 Web 资源。", 3, "pip install 'mihomo-py[web]'。")
     portal = root.parent / "portal"
-    credential_key = "mihomo_py.credential"
+    credential_key = web.RequestKey("credential", str)
+    limiter = AuthRateLimiter(max_failures=max_auth_failures, window=auth_window)
     data = manager.store.root / "web-data"
     with manager.store.lock():
         manager.engine.controller_secret()
@@ -70,12 +118,25 @@ def create_app(manager, *, host=None, port=None):
             request.path == "/" or request.path.startswith(("/assets/", "/ui/"))
         )
         if not public:
+            client_ip = request.remote or "unknown"
+            retry_after = limiter.retry_after(client_ip)
+            if retry_after > 0:
+                return web.json_response(
+                    {
+                        "error": "rate_limited",
+                        "message": "认证失败次数过多，请稍后重试。",
+                        "retryable": True,
+                    },
+                    status=429,
+                    headers={"Retry-After": str(max(1, math.ceil(retry_after)))},
+                )
             authorization = request.headers.get("Authorization", "")
             token = authorization[7:] if authorization.startswith("Bearer ") else ""
             if not authorization and request.headers.get("Upgrade", "").lower() == "websocket":
                 token = request.query.get("token", "")
             credential = await asyncio.to_thread(manager.engine.controller_secret)
             if not secrets.compare_digest(token.encode(), credential.encode()):
+                limiter.record_failure(client_ip)
                 return web.json_response(
                     {
                         "error": "unauthorized",
@@ -83,6 +144,7 @@ def create_app(manager, *, host=None, port=None):
                     },
                     status=401,
                 )
+            limiter.clear(client_ip)
             origin = request.headers.get("Origin")
             if origin and origin != f"{request.scheme}://{request.host}":
                 return web.json_response(

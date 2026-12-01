@@ -152,7 +152,7 @@ def render(content, settings, secret, *, dashboard=None):
             "secret": secret,
             "mode": settings["mode"],
             "tun": tun_configuration(settings),
-            "authentication": [],
+            "authentication": [settings["proxy_auth"]] if settings.get("proxy_auth") else [],
             # The bundled snapshot must not trigger overseas downloads after bootstrap.
             "geo-auto-update": False,
         }

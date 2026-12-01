@@ -2,7 +2,6 @@ import json
 import os
 import sys
 import time
-from collections import deque
 from pathlib import Path
 
 import click
@@ -11,9 +10,10 @@ from . import __version__, privilege
 from . import proxy as shell_proxy
 from .config import check_name, normalize_source, source_label
 from .controller import DEFAULT_TEST_URL, Controller
+from .engine import read_tail_lines
 from .errors import AppError
 from .manager import Manager
-from .store import valid_host
+from .store import redact_settings, valid_host, valid_proxy_auth
 
 
 def emit(data, fmt):
@@ -315,18 +315,36 @@ def config():
 
 
 @config.command("show")
+@click.option("--show-secrets", is_flag=True, help="显示明文代理认证等敏感设置。")
 @click.pass_context
-def config_show(ctx):
+def config_show(ctx, show_secrets):
     """查看代理监听地址、端口和路由模式。"""
     manager = ctx.obj["manager"]
+    settings = manager.store.read()["settings"]
+    if not show_secrets:
+        settings = redact_settings(settings)
     emit(
-        {**manager.store.read()["settings"], "tun_status": manager.tun_status()}, ctx.obj["format"]
+        {**settings, "tun_status": manager.tun_status()}, ctx.obj["format"]
     )
 
 
 def host_option(ctx, param, value):
     if value is not None and not valid_host(value):
         raise click.BadParameter("须为 IPv4 地址，例如 127.0.0.1 或 0.0.0.0。")
+    return value
+
+
+def read_proxy_auth(value):
+    if value == "-":
+        if sys.stdin.isatty():
+            raise AppError("missing_proxy_auth", "请通过管道从 stdin 提供 user:password。", 2)
+        value = sys.stdin.readline().removesuffix("\n").removesuffix("\r")
+    if not valid_proxy_auth(value):
+        raise AppError(
+            "invalid_proxy_auth",
+            "代理认证须为空或 user:password（可见 ASCII，不含空格）。",
+            2,
+        )
     return value
 
 
@@ -340,10 +358,18 @@ def host_option(ctx, param, value):
 @click.option("--controller-port", type=click.IntRange(1, 65535))
 @click.option("--mode", type=click.Choice(["rule", "global", "direct"]))
 @click.option("--no-proxy", help="NO_PROXY 绕过列表；空字符串清空。")
+@click.option(
+    "--proxy-auth",
+    help="代理账密认证（user:password），传 - 从 stdin 读取，传空字符串清空。",
+)
 @click.option("--dry-run", is_flag=True)
 @click.pass_context
-def config_set(ctx, host, controller_host, proxy_port, controller_port, mode, no_proxy, dry_run):
+def config_set(
+    ctx, host, controller_host, proxy_port, controller_port, mode, no_proxy, proxy_auth, dry_run
+):
     """保存本机设置；内核运行时重启应用，失败则恢复旧配置。"""
+    if proxy_auth is not None:
+        proxy_auth = read_proxy_auth(proxy_auth)
     values = {
         key: value
         for key, value in {
@@ -353,12 +379,20 @@ def config_set(ctx, host, controller_host, proxy_port, controller_port, mode, no
             "controller_port": controller_port,
             "mode": mode,
             "no_proxy": no_proxy,
+            "proxy_auth": proxy_auth,
         }.items()
         if value is not None
     }
     if not values:
         raise click.UsageError("至少指定一项设置。")
-    mutate(ctx, "config.set", values, dry_run, lambda: ctx.obj["manager"].configure(values))
+    target = {**values, **({"proxy_auth": "***"} if values.get("proxy_auth") else {})}
+    mutate(
+        ctx,
+        "config.set",
+        target,
+        dry_run,
+        lambda: redact_settings(ctx.obj["manager"].configure(values)),
+    )
 
 
 @cli.group()
@@ -544,14 +578,15 @@ def core_logs(ctx, lines, follow):
     path = ctx.obj["manager"].engine.log_path
     if not path.exists():
         raise AppError("not_found", "尚无内核日志。", 3)
+    recent = read_tail_lines(path, lines)
+    if not follow:
+        if ctx.obj["format"] == "json":
+            emit({"lines": [line.rstrip("\n") for line in recent]}, "json")
+        else:
+            click.echo("".join(recent), nl=False)
+        return
     with path.open(errors="replace") as stream:
-        recent = list(deque(stream, maxlen=lines))
-        if not follow:
-            if ctx.obj["format"] == "json":
-                emit({"lines": [line.rstrip("\n") for line in recent]}, "json")
-            else:
-                click.echo("".join(recent), nl=False)
-            return
+        stream.seek(0, os.SEEK_END)
         while True:
             for line in recent:
                 if ctx.obj["format"] == "json":

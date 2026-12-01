@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+
+jobs:
+  linux-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ./web -e '.[dev,web]'
+
+      - name: Lint
+        run: ruff check .
+
+      - name: Run unit and real-core integration tests
+        env:
+          LC_ALL: C.UTF-8
+          LANG: C.UTF-8
+          LANGUAGE: ""
+        run: pytest -q
+
+      - name: Check Web frontend build
+        working-directory: web/frontend
+        run: |
+          npm ci
+          npm run build
+
+  macos-test:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ./web -e '.[dev,web]'
+
+      - name: Run macOS process and CLI tests
+        env:
+          LC_ALL: C.UTF-8
+          LANG: C.UTF-8
+          LANGUAGE: ""
+        run: pytest tests/test_process_macos.py tests/test_cli.py tests/test_subscriptions.py -q

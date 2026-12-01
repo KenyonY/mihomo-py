@@ -3,6 +3,7 @@
 import os
 import shlex
 import subprocess
+import urllib.parse
 
 from .errors import AppError
 from .store import proxy_address
@@ -11,18 +12,33 @@ DEFAULT_NO_PROXY = "localhost,127.0.0.1,::1"
 PROXY_KEYS = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY")
 
 
+def proxy_url(settings, scheme="http"):
+    host, port = proxy_address(settings), settings["proxy_port"]
+    auth = settings.get("proxy_auth", "")
+    if auth and ":" in auth:
+        user, password = auth.split(":", 1)
+        credentials = (
+            f"{urllib.parse.quote(user, safe='')}:{urllib.parse.quote(password, safe='')}@"
+        )
+    else:
+        credentials = ""
+    return f"{scheme}://{credentials}{host}:{port}"
+
+
 def environment(manager, no_proxy=None):
     running = manager.engine.running()
     saved = manager.store.read()["settings"]
     settings = running["settings"] if running else saved
     host, port = proxy_address(settings), settings["proxy_port"]
+    http_url = proxy_url(settings, "http")
+    socks_url = proxy_url(settings, "socks5h")
     variables = dict(
         zip(
             PROXY_KEYS,
             (
-                f"http://{host}:{port}",
-                f"http://{host}:{port}",
-                f"socks5h://{host}:{port}",
+                http_url,
+                http_url,
+                socks_url,
                 saved.get("no_proxy", DEFAULT_NO_PROXY) if no_proxy is None else no_proxy,
             ),
         )

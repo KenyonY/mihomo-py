@@ -18,10 +18,36 @@ DEFAULT_SETTINGS = {
     "controller_port": 9090,
     "mode": "rule",
     "no_proxy": "localhost,127.0.0.1,::1",
+    "proxy_auth": "",
     "tun": DEFAULT_TUN,
 }
 LANGUAGE_OPTIONS = ("auto", "zh", "en")
 DEFAULT_LANGUAGE = "auto"
+
+
+def valid_proxy_auth(value):
+    if not isinstance(value, str):
+        return False
+    if value == "":
+        return True
+    if ":" not in value:
+        return False
+    user, password = value.split(":", 1)
+    return (
+        1 <= len(user) <= 128
+        and 1 <= len(password) <= 128
+        and all("!" <= character <= "~" for character in user)
+        and all("!" <= character <= "~" for character in password)
+    )
+
+
+def redact_settings(settings):
+    if settings is None:
+        return None
+    result = copy.deepcopy(settings)
+    if result.get("proxy_auth"):
+        result["proxy_auth"] = "***"
+    return result
 
 
 def valid_host(host):
@@ -61,11 +87,13 @@ def valid_settings(settings):
         and settings["proxy_port"] != settings["controller_port"]
         and isinstance(settings["no_proxy"], str)
         and "\0" not in settings["no_proxy"]
+        and valid_proxy_auth(settings["proxy_auth"])
     )
 
 
 def upgrade_settings(settings):
     settings.setdefault("no_proxy", DEFAULT_SETTINGS["no_proxy"])
+    settings.setdefault("proxy_auth", DEFAULT_SETTINGS["proxy_auth"])
     settings.setdefault("tun", copy.deepcopy(DEFAULT_TUN))
 
 

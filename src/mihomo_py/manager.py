@@ -19,11 +19,19 @@ import yaml
 from . import tun
 from .bundle import dashboard_root
 from .config import check_name, fetch, normalize_source, parse, source_label
-from .engine import Engine, fingerprint, process_identity, reap_process
+from .engine import Engine, fingerprint, process_identity, reap_process, rotate_log
 from .errors import AppError, Message
 from .geodata import snapshot_geodata
 from .process import stop_process
-from .store import Store, atomic_write, controller_address, valid_host, valid_settings
+from .store import (
+    Store,
+    atomic_write,
+    controller_address,
+    redact_settings,
+    valid_host,
+    valid_proxy_auth,
+    valid_settings,
+)
 
 
 class Manager:
@@ -74,8 +82,8 @@ class Manager:
             "pid": running["pid"] if running else None,
             "selected": state["selected"],
             "running_subscription": running["subscription"] if running else None,
-            "settings": state["settings"],
-            "running_settings": running["settings"] if running else None,
+            "settings": redact_settings(state["settings"]),
+            "running_settings": redact_settings(running["settings"]) if running else None,
             "healthy": self.engine.healthy(running) if running else False,
             "data_dir": str(self.store.root),
             "tun": self.tun_status(state, running),
@@ -220,6 +228,7 @@ class Manager:
         if self.engine.binary:
             command[5:5] = ["--core-binary", self.engine.binary]
         log_path = self.store.root / "web.log"
+        rotate_log(log_path)
         log_path.touch(mode=0o600, exist_ok=True)
         log_path.chmod(0o600)
         log = log_path.open("ab")
@@ -389,10 +398,10 @@ class Manager:
     def set_secret(self, secret):
         """Call under the instance lock; commit the credential only after core readiness."""
         if not (
-            isinstance(secret, str) and 1 <= len(secret) <= 256
+            isinstance(secret, str) and 8 <= len(secret) <= 256
             and all("!" <= character <= "~" for character in secret)
         ):
-            raise AppError("invalid_secret", "密钥须为 1–256 个可见 ASCII 字符，不含空格。", 2)
+            raise AppError("invalid_secret", "密钥须为 8–256 个可见 ASCII 字符，不含空格。", 2)
         if secret == self.engine.controller_secret():
             return {"changed": False}
         old = self.engine.running()
@@ -520,12 +529,35 @@ class Manager:
             raise AppError(
                 "in_use", "无法删除正在使用的订阅。", 5, "先 core stop 或 sub use 其他订阅。"
             )
+        removed = old["subs"][name]
         new = copy.deepcopy(old)
         del new["subs"][name]
         if new["selected"] == name:
             new["selected"] = None
         self.store.save(new)
+        self._cleanup_removed_data(removed, new, running)
         return {"removed": name}
+
+    def _cleanup_removed_data(self, removed_sub, state, running):
+        core_data = (self.store.root / "core-data").resolve()
+        try:
+            candidate = self.engine.data_path(
+                removed_sub["cache_key"], parse(removed_sub["content"])
+            ).resolve()
+        except AppError:
+            candidate = self.engine.data_path(removed_sub["cache_key"]).resolve()
+        if not candidate.exists() or candidate.parent != core_data:
+            return
+        in_use = set()
+        if running and running.get("data_dir"):
+            in_use.add(Path(running["data_dir"]).resolve())
+        for sub in state["subs"].values():
+            try:
+                in_use.add(self.engine.data_path(sub["cache_key"], parse(sub["content"])).resolve())
+            except AppError:
+                in_use.add(self.engine.data_path(sub["cache_key"]).resolve())
+        if candidate not in in_use:
+            shutil.rmtree(candidate, ignore_errors=True)
 
     def configure(self, values):
         old = self.store.read()
@@ -534,6 +566,12 @@ class Manager:
         for key in ("host", "controller_host"):
             if not valid_host(new["settings"][key]):
                 raise AppError("invalid_host", "监听地址须为 IPv4 地址，例如 0.0.0.0。", 2)
+        if not valid_proxy_auth(new["settings"].get("proxy_auth", "")):
+            raise AppError(
+                "invalid_proxy_auth",
+                "代理认证须为空或 user:password（可见 ASCII，不含空格）。",
+                2,
+            )
         if new["settings"]["proxy_port"] == new["settings"]["controller_port"]:
             raise AppError("invalid_ports", "代理端口和管理端口必须不同。", 2)
         if "tun" in values:

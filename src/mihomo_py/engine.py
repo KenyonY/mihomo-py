@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -26,6 +27,71 @@ from .store import (
     upgrade_settings,
     valid_settings,
 )
+
+MAX_LOG_BYTES = 10 * 1024 * 1024
+_URL_RE = re.compile(r"[a-zA-Z][a-zA-Z0-9+.-]*://\S+")
+_SECRET_RE = re.compile(
+    r"(?i)\b(token|secret|password|passwd|pwd|uuid|auth|key)\s*([=:])\s*([^\s\"',;\]}]+)"
+)
+
+
+def rotate_log(path: Path, max_bytes: int = MAX_LOG_BYTES):
+    """Rotate a log file to <name>.1 when it reaches max_bytes."""
+    try:
+        if path.is_file() and path.stat().st_size >= max_bytes:
+            backup = path.with_name(path.name + ".1")
+            os.replace(path, backup)
+            try:
+                backup.chmod(0o600)
+            except OSError:
+                pass
+    except OSError:
+        pass
+
+
+def read_tail_lines(path: Path, lines: int, *, chunk_size: int = 64 * 1024):
+    """Read the last `lines` lines without scanning the entire file from byte 0."""
+    if lines <= 0:
+        return []
+    with path.open("rb") as stream:
+        end = stream.seek(0, os.SEEK_END)
+        if end == 0:
+            return []
+        position = end
+        buffer = b""
+        newlines = 0
+        while position > 0 and newlines <= lines:
+            step = min(chunk_size, position)
+            position -= step
+            stream.seek(position)
+            chunk = stream.read(step)
+            buffer = chunk + buffer
+            newlines = buffer.count(b"\n")
+        if position > 0:
+            _, _, buffer = buffer.partition(b"\n")
+        text = buffer.decode(errors="replace")
+        return text.splitlines(keepends=True)[-lines:]
+
+
+def summarize_validation_log(raw: str, *, max_chars: int = 200) -> str:
+    """Return a credential-redacted one-line summary of mihomo -t diagnostics."""
+    candidates = [line.strip() for line in raw.splitlines() if line.strip()]
+    if not candidates:
+        return ""
+    chosen = next(
+        (
+            line
+            for line in reversed(candidates)
+            if any(tag in line.lower() for tag in ("level=fatal", "level=error", "error", "failed"))
+        ),
+        candidates[-1],
+    )
+    sanitized = _URL_RE.sub("<url>", chosen)
+    sanitized = _SECRET_RE.sub(r"\1\2<redacted>", sanitized)
+    sanitized = " ".join(sanitized.split())
+    if len(sanitized) > max_chars:
+        return sanitized[: max_chars - 1] + "…"
+    return sanitized
 
 
 def reap_process(process):
@@ -161,12 +227,23 @@ class Engine:
                 ) from exc
             if result.returncode:
                 # Keep raw diagnostics private: the core can echo subscription credentials.
-                atomic_write(self.root / "validation.log", result.stdout.decode(errors="replace"))
+                diagnostics = result.stdout.decode(errors="replace")
+                atomic_write(self.root / "validation.log", diagnostics)
+                summary = summarize_validation_log(diagnostics)
+                suggestion = (
+                    Message(
+                        "校验摘要：{summary}；完整日志：{path}",
+                        summary=summary,
+                        path=self.root / "validation.log",
+                    )
+                    if summary
+                    else Message("查看本地诊断文件：{path}", path=self.root / "validation.log")
+                )
                 raise AppError(
                     "validation_failed",
                     "mihomo 拒绝此配置，原配置未替换。",
                     2,
-                    Message("查看本地诊断文件：{path}", path=self.root / "validation.log"),
+                    suggestion,
                 )
             # mihomo can exit successfully after downloading an invalid MMDB.
             try:
@@ -350,6 +427,20 @@ class Engine:
             with socket.create_connection(
                 (proxy_address(record["settings"]), record["settings"]["proxy_port"]), timeout
             ) as sock:
+                auth = record["settings"].get("proxy_auth", "")
+                if auth and ":" in auth:
+                    user, password = auth.split(":", 1)
+                    user_bytes, pass_bytes = user.encode(), password.encode()
+                    sock.sendall(b"\x05\x01\x02")
+                    if sock.recv(2) != b"\x05\x02":
+                        return False
+                    sock.sendall(
+                        bytes([1, len(user_bytes)])
+                        + user_bytes
+                        + bytes([len(pass_bytes)])
+                        + pass_bytes
+                    )
+                    return sock.recv(2) == b"\x01\x00"
                 sock.sendall(b"\x05\x01\x00")
                 return sock.recv(2) == b"\x05\x00"
         except urllib.error.HTTPError as exc:
@@ -369,6 +460,7 @@ class Engine:
         data_dir = str(data_directory or self.data_dir(name, parse(compiled)))
         atomic_write(self.runtime_path, compiled)
         command = [binary, "-d", data_dir, "-f", str(self.runtime_path)]
+        rotate_log(self.log_path)
         log_fd = os.open(self.log_path, os.O_CREAT | os.O_WRONLY | os.O_APPEND, 0o600)
         child = None
         record = {

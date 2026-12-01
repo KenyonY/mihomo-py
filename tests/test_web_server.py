@@ -169,7 +169,9 @@ async def test_gateway_shutdown_closes_websocket_but_keeps_core(real_core, sourc
     assert stream.closed and real_core.status()["healthy"]
 
 
-@pytest.mark.parametrize("secret", ["", " ", "has space", "line\nbreak", "中文", "x" * 257])
+@pytest.mark.parametrize(
+    "secret", ["", " ", "short", "has space", "line\nbreak", "中文", "x" * 257]
+)
 async def test_invalid_secret_preserves_login(tmp_path, secret):
     manager = Manager(tmp_path / "state")
     async with TestClient(TestServer(create_app(manager))) as client:
@@ -189,16 +191,18 @@ async def test_secret_change_without_core_persists_across_gateway_restart(tmp_pa
     async with TestClient(TestServer(app)) as client:
         old = manager.engine.controller_secret()
         old_headers = {"Authorization": "Bearer " + old}
-        assert (await client.put(API + "/settings/secret", json={"secret": "yao"})).status == 401
+        assert (
+            await client.put(API + "/settings/secret", json={"secret": "yao-secret"})
+        ).status == 401
         response = await client.put(
-            API + "/settings/secret", json={"secret": "yao"}, headers=old_headers
+            API + "/settings/secret", json={"secret": "yao-secret"}, headers=old_headers
         )
         assert response.status == 200 and await response.json() == {"changed": True}
         assert (await client.get(API + "/subscriptions", headers=old_headers)).status == 401
-        headers = {"Authorization": "Bearer yao"}
+        headers = {"Authorization": "Bearer yao-secret"}
         assert (await client.get(API + "/subscriptions", headers=headers)).status == 200
         response = await client.put(
-            API + "/settings/secret", json={"secret": "yao"}, headers=headers
+            API + "/settings/secret", json={"secret": "yao-secret"}, headers=headers
         )
         assert await response.json() == {"changed": False}
     async with TestClient(TestServer(create_app(Manager(manager.store.root)))) as client:
@@ -225,7 +229,7 @@ async def test_secret_change_revokes_old_http_and_websocket_and_preserves_core(r
         stream = await client.ws_connect("/traffic?token=" + old)
         assert (await stream.receive(timeout=5)).type == WSMsgType.TEXT
         response = await client.put(
-            API + "/settings/secret", json={"secret": "yao"},
+            API + "/settings/secret", json={"secret": "yao-secret"},
             headers={"Authorization": "Bearer " + old},
         )
         assert response.status == 200 and await response.json() == {"changed": True}
@@ -233,14 +237,14 @@ async def test_secret_change_revokes_old_http_and_websocket_and_preserves_core(r
             pass
         assert stream.closed
         old_headers = {"Authorization": "Bearer " + old}
-        headers = {"Authorization": "Bearer yao"}
+        headers = {"Authorization": "Bearer yao-secret"}
         assert (await client.get(API + "/subscriptions", headers=old_headers)).status == 401
         assert (await client.get("/version", headers=old_headers)).status == 401
         assert (await client.get("/version", headers=headers)).status == 200
         with pytest.raises(WSServerHandshakeError) as rejected:
             await client.ws_connect("/traffic?token=" + old)
         assert rejected.value.status == 401
-        async with client.ws_connect("/traffic?token=yao") as new_stream:
+        async with client.ws_connect("/traffic?token=yao-secret") as new_stream:
             assert (await new_stream.receive(timeout=5)).type == WSMsgType.TEXT
         core_url = f"http://127.0.0.1:{record['settings']['controller_port']}/version"
         assert (await client.session.get(core_url, headers=old_headers)).status == 401
@@ -251,9 +255,9 @@ async def test_secret_change_revokes_old_http_and_websocket_and_preserves_core(r
         assert real_core.engine.running()["pid"] != record["pid"]
         assert real_core.status()["healthy"]
         assert Controller(real_core.engine).proxies()["select-group"]["now"] == "REJECT"
-        assert parse(real_core.engine.runtime_path.read_text())["secret"] == "yao"
+        assert parse(real_core.engine.runtime_path.read_text())["secret"] == "yao-secret"
         real_core.start(restart=True)
-        assert real_core.engine.controller_secret() == real_core.web()["secret"] == "yao"
+        assert real_core.engine.controller_secret() == real_core.web()["secret"] == "yao-secret"
         assert real_core.status()["healthy"]
         assert (await client.post(API + "/core/stop", headers=headers)).status == 200
         response = await client.put(
@@ -295,13 +299,15 @@ async def test_failed_secret_change_restores_old_login_and_core(
     async with TestClient(TestServer(create_app(real_core))) as client:
         headers = {"Authorization": "Bearer " + old}
         response = await client.put(
-            API + "/settings/secret", json={"secret": "yao"}, headers=headers
+            API + "/settings/secret", json={"secret": "yao-secret"}, headers=headers
         )
         assert response.status == (500 if failure == "launch" else 502)
-        assert "yao" not in await response.text()
+        assert "yao-secret" not in await response.text()
         assert real_core.engine.controller_secret() == old
         assert real_core.engine.running()["secret"] == old
         assert parse(real_core.engine.runtime_path.read_text())["secret"] == old
         assert real_core.status()["healthy"] and real_core.store.read() == before
         assert (await client.get("/version", headers=headers)).status == 200
-        assert (await client.get("/version", headers={"Authorization": "Bearer yao"})).status == 401
+        assert (
+            await client.get("/version", headers={"Authorization": "Bearer yao-secret"})
+        ).status == 401
