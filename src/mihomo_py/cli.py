@@ -8,6 +8,7 @@ import click
 
 from . import __version__, privilege
 from . import proxy as shell_proxy
+from . import service as system_service
 from .config import check_name, normalize_proxy_url, normalize_source, source_label
 from .controller import DEFAULT_TEST_URL, Controller
 from .engine import read_tail_lines
@@ -692,6 +693,37 @@ def core_start(ctx, dry_run):
     mutate(ctx, "core.start", {}, dry_run, lambda: ctx.obj["manager"].start())
 
 
+@core.command("run")
+@click.option("--with-web", is_flag=True, help="同时托管 Web 管理服务。")
+@click.option("--web-host", callback=host_option, help="Web 服务监听 IPv4 地址。")
+@click.option("--web-port", default=9091, show_default=True, type=click.IntRange(1, 65535))
+@click.option(
+    "--auto-update-hours",
+    type=click.IntRange(0, 720),
+    default=0,
+    show_default=True,
+    help="定时自动更新当前远程订阅的小时间隔（0 为关闭）。",
+)
+@click.option(
+    "--update-proxy",
+    default="auto",
+    show_default=True,
+    help="自动更新订阅时的拉取方式：direct / core / auto / http(s)://代理。",
+)
+@click.pass_context
+def core_run(ctx, with_web, web_host, web_port, auto_update_hours, update_proxy):
+    """前台阻塞托管内核（适用于 systemd、launchd 与 docker run -d）。"""
+    code = ctx.obj["manager"].run_foreground(
+        with_web=with_web,
+        web_host=web_host,
+        web_port=web_port,
+        auto_update_hours=auto_update_hours,
+        update_proxy=update_proxy,
+    )
+    if code:
+        ctx.exit(code)
+
+
 @core.command("restart")
 @click.option("--dry-run", is_flag=True)
 @click.pass_context
@@ -758,6 +790,120 @@ def core_logs(ctx, lines, follow):
 def core_web(ctx):
     """显示运行中面板地址和登录密钥（敏感信息，请勿分享输出）。"""
     emit(ctx.obj["manager"].web(), ctx.obj["format"])
+
+
+def service_options(command):
+    command = click.option("--system", is_flag=True, help="Linux 系统级服务（含 CAP_NET_ADMIN）。")(
+        command
+    )
+    command = click.option("--with-web", is_flag=True, help="服务启动时同时托管 Web 管理入口。")(
+        command
+    )
+    command = click.option("--web-host", callback=host_option, help="Web 监听 IPv4 地址。")(
+        command
+    )
+    command = click.option(
+        "--web-port", default=9091, show_default=True, type=click.IntRange(1, 65535)
+    )(command)
+    command = click.option(
+        "--auto-update-hours",
+        type=click.IntRange(0, 720),
+        default=0,
+        show_default=True,
+        help="定时更新订阅间隔（小时，0 为关闭）。",
+    )(command)
+    command = click.option(
+        "--update-proxy", default="auto", show_default=True, help="定时更新拉取方式。"
+    )(command)
+    return command
+
+
+@cli.group()
+def service():
+    """生成并管理开机自启系统服务（Linux systemd / macOS launchd）。"""
+
+
+@service.command("render")
+@service_options
+@click.pass_context
+def service_render(ctx, system, with_web, web_host, web_port, auto_update_hours, update_proxy):
+    """预览生成的 systemd unit 或 launchd plist，不修改系统。"""
+    manager = ctx.obj["manager"]
+    rendered = system_service.render_service(
+        manager.store.root,
+        system=system,
+        binary=manager.engine.binary,
+        timeout=manager.engine.timeout,
+        with_web=with_web,
+        web_host=web_host,
+        web_port=web_port,
+        auto_update_hours=auto_update_hours,
+        update_proxy=update_proxy,
+    )
+    if ctx.obj["format"] == "table":
+        click.echo(rendered["content"], nl=False)
+    else:
+        emit(rendered, ctx.obj["format"])
+
+
+@service.command("install")
+@service_options
+@click.option("--dry-run", is_flag=True)
+@click.pass_context
+def service_install(
+    ctx, system, with_web, web_host, web_port, auto_update_hours, update_proxy, dry_run
+):
+    """安装并启用开机自启服务。"""
+    manager = ctx.obj["manager"]
+    kwargs = {
+        "system": system,
+        "binary": manager.engine.binary,
+        "timeout": manager.engine.timeout,
+        "with_web": with_web,
+        "web_host": web_host,
+        "web_port": web_port,
+        "auto_update_hours": auto_update_hours,
+        "update_proxy": update_proxy,
+    }
+    target = {
+        "scope": "system" if system else "user",
+        "path": str(system_service.service_path(system=system)),
+        "with_web": with_web,
+        "auto_update_hours": auto_update_hours,
+    }
+    if dry_run:
+        emit({"action": "service.install", "target": target, "executed": False}, "json")
+        ctx.exit(10)
+    emit(system_service.install_service(manager.store.root, **kwargs), ctx.obj["format"])
+
+
+@service.command("uninstall")
+@click.option("--system", is_flag=True, help="卸载 Linux 系统级服务。")
+@click.option("--yes", is_flag=True, help="确认停用并移除服务文件。")
+@click.option("--dry-run", is_flag=True)
+@click.pass_context
+def service_uninstall(ctx, system, yes, dry_run):
+    """停用并移除开机自启服务。"""
+    target = {
+        "scope": "system" if system else "user",
+        "path": str(system_service.service_path(system=system)),
+    }
+    if dry_run:
+        emit({"action": "service.uninstall", "target": target, "executed": False}, "json")
+        ctx.exit(10)
+    if not yes:
+        if not sys.stdin.isatty():
+            raise AppError("confirmation_required", "卸载服务需要 --yes。", 2)
+        click.confirm(f"停用并删除服务文件 {target['path']}？", abort=True, err=True)
+    emit(system_service.uninstall_service(system=system), ctx.obj["format"])
+
+
+@service.command("status")
+@click.option("--system", is_flag=True, help="查看 Linux 系统级服务状态。")
+@click.pass_context
+def service_status_cmd(ctx, system):
+    """查看系统服务安装与运行状态。"""
+    emit(system_service.service_status(system=system), ctx.obj["format"])
 
 
 def main():

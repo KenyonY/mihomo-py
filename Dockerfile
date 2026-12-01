@@ -85,8 +85,11 @@ WORKDIR /tmp
 ENTRYPOINT []
 CMD ["python", "/opt/mihomo-py/check_install.py"]
 
-# Default image: use `docker run -it ...` for the TUI, or pass a mihomo-py
+# Default image: use `docker run -it ...` for the TUI, `docker run -d ... core run`
+# (or `core run --with-web`) for headless background service mode, or pass any
 # subcommand such as `tun doctor` or `core status` after the image name.
 FROM installed AS runtime
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD ["python", "-c", "import json, subprocess, sys; r = json.loads(subprocess.check_output(['mihomo-py', '--json', 'core', 'status'])); sys.exit(0 if r.get('healthy') else 1)"]
 ENTRYPOINT ["mihomo-py"]
 CMD ["tui"]

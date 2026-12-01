@@ -3,9 +3,11 @@ import fcntl
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -28,7 +30,14 @@ from .config import (
     source_label,
 )
 from .controller import Controller
-from .engine import Engine, fingerprint, process_identity, reap_process, rotate_log
+from .engine import (
+    Engine,
+    fingerprint,
+    process_identity,
+    reap_process,
+    rotate_live_log,
+    rotate_log,
+)
 from .errors import AppError, Message
 from .geodata import snapshot_geodata
 from .override import (
@@ -859,3 +868,94 @@ class Manager:
             overrides=overrides,
         )
         return self.status()
+
+    def run_foreground(
+        self,
+        *,
+        with_web=False,
+        web_host=None,
+        web_port=9091,
+        auto_update_hours=0,
+        update_proxy="auto",
+        poll_interval=1.0,
+        on_log=None,
+    ):
+        """Supervise the managed core in foreground for systemd, launchd, and Docker."""
+        update_proxy = normalize_proxy_url(update_proxy)
+        stop_event = threading.Event()
+        started_web = False
+        log = on_log or (lambda msg: sys.stderr.write(msg + "\n"))
+
+        def handle_signal(signum, frame):
+            stop_event.set()
+
+        previous_handlers = {}
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            try:
+                previous_handlers[sig] = signal.getsignal(sig)
+                signal.signal(sig, handle_signal)
+            except ValueError:
+                pass
+
+        exit_code = 0
+        try:
+            with self.store.lock():
+                status = self.start()
+            log(
+                f"mihomo-py core running (pid={status['pid']}, "
+                f"sub={status['running_subscription']})"
+            )
+            if with_web:
+                web_info = self.start_web(host=web_host, port=web_port)
+                started_web = True
+                log(
+                    f"mihomo-py web gateway listening on "
+                    f"{web_info['listen_host']}:{web_info['port']}"
+                )
+
+            update_interval = auto_update_hours * 3600 if auto_update_hours > 0 else 0
+            last_update = time.monotonic()
+            while not stop_event.wait(poll_interval):
+                rotate_live_log(self.engine.log_path)
+                if started_web:
+                    rotate_live_log(self.store.root / "web.log")
+                if not self.engine.running():
+                    log("mihomo core exited unexpectedly.")
+                    exit_code = 1
+                    break
+                if started_web and not self.web_gateway():
+                    log("mihomo-py web gateway exited unexpectedly.")
+                    exit_code = 1
+                    break
+                if update_interval and (time.monotonic() - last_update) >= update_interval:
+                    last_update = time.monotonic()
+                    try:
+                        with self.store.lock():
+                            state = self.store.read()
+                            selected = state.get("selected")
+                            if selected and selected in state["subs"]:
+                                src = state["subs"][selected]["source"]
+                                if src.startswith(("http://", "https://")):
+                                    self.put_sub(selected, proxy=update_proxy)
+                                    log(f"auto-updated subscription {selected}")
+                    except Exception as exc:
+                        log(f"auto-update skipped/failed: {exc}")
+        finally:
+            if started_web:
+                try:
+                    self.stop_web()
+                except Exception as exc:
+                    log(f"failed to stop web gateway: {exc}")
+            try:
+                with self.store.lock():
+                    self.engine.stop()
+            except Exception as exc:
+                log(f"failed to stop core cleanly: {exc}")
+                if exit_code == 0:
+                    exit_code = 1
+            for sig, handler in previous_handlers.items():
+                try:
+                    signal.signal(sig, handler)
+                except ValueError:
+                    pass
+        return exit_code

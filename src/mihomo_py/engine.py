@@ -49,6 +49,21 @@ def rotate_log(path: Path, max_bytes: int = MAX_LOG_BYTES):
         pass
 
 
+def rotate_live_log(path: Path, max_bytes: int = MAX_LOG_BYTES):
+    """Copy-truncate a log file held open with O_APPEND by a running child."""
+    try:
+        if path.is_file() and path.stat().st_size >= max_bytes:
+            backup = path.with_name(path.name + ".1")
+            shutil.copy2(path, backup)
+            try:
+                backup.chmod(0o600)
+            except OSError:
+                pass
+            os.truncate(path, 0)
+    except OSError:
+        pass
+
+
 def read_tail_lines(path: Path, lines: int, *, chunk_size: int = 64 * 1024):
     """Read the last `lines` lines without scanning the entire file from byte 0."""
     if lines <= 0:
