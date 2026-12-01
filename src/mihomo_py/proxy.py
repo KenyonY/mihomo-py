@@ -9,6 +9,7 @@ import urllib.parse
 import urllib.request
 
 from .config import normalize_source
+from .download import ForcedProxyHandler
 from .errors import AppError
 from .store import proxy_address
 
@@ -108,7 +109,7 @@ def check(manager, url="https://www.gstatic.com/generate_204", timeout=5.0):
     host, port = proxy_address(settings), settings["proxy_port"]
     target_proxy = proxy_url(settings, "http")
     opener = urllib.request.build_opener(
-        urllib.request.ProxyHandler({"http": target_proxy, "https": target_proxy}),
+        ForcedProxyHandler({"http": target_proxy, "https": target_proxy}),
         urllib.request.HTTPSHandler(),
     )
     request = urllib.request.Request(url, headers={"User-Agent": "mihomo-py/check"})

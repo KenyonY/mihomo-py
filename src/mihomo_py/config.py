@@ -8,7 +8,7 @@ from pathlib import Path
 
 import yaml
 
-from .download import SubscriptionHTTPSHandler
+from .download import ForcedProxyHandler, SubscriptionHTTPSHandler
 from .errors import AppError, Message
 from .override import apply_override, parse_override
 from .tun import configuration as tun_configuration
@@ -115,7 +115,7 @@ def _fetch_once(source, *, proxy_url=None):
         if source.startswith(("http://", "https://")):
             if proxy_url:
                 opener = urllib.request.build_opener(
-                    urllib.request.ProxyHandler({"http": proxy_url, "https": proxy_url}),
+                    ForcedProxyHandler({"http": proxy_url, "https": proxy_url}),
                     urllib.request.HTTPSHandler(),
                 )
             else:

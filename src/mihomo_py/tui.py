@@ -1622,7 +1622,7 @@ class MihomoApp(App):
         current = self.snapshot["status"]["settings"]["mode"]
         next_mode = order[(order.index(current) + 1) % len(order)] if current in order else "rule"
         self.operate(
-            self.t("mode"),
+            self.t("mode_switch"),
             lambda: self.manager.configure({"mode": next_mode}),
             success=self.t("mode_switched", mode=next_mode.upper()),
         )

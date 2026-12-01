@@ -202,3 +202,29 @@ def test_real_override_persists_across_sub_update_and_rolls_back_on_error(
     command("override", "clear", "--yes")
     runtime = yaml.safe_load(real_core.engine.runtime_path.read_text())
     assert runtime["rules"] == ["DOMAIN,upstream.test,DIRECT", "MATCH,DIRECT"]
+
+    # Non-UTF-8 override file returns structured error without Python traceback.
+    bad_file = source.with_name("binary.yaml")
+    bad_file.write_bytes(b"\xff\xfe\x00invalid")
+    bad_result = command("override", "set", str(bad_file), expected=2)
+    assert json.loads(bad_result.stderr)["error"] == "invalid_override"
+    assert "Traceback" not in bad_result.stderr
+
+
+@pytest.mark.integration
+def test_forced_proxy_ignores_ambient_no_proxy(
+    real_core, source, userinfo_http_source, monkeypatch
+):
+    from mihomo_py import proxy as shell_proxy
+
+    real_core.put_sub("base", str(source), create=True)
+    real_core.use("base")
+    real_core.start()
+    monkeypatch.setenv("NO_PROXY", "*")
+    monkeypatch.setenv("no_proxy", "127.0.0.1,localhost")
+
+    # Even with NO_PROXY=*, explicit proxy fetch and proxy.check still route cleanly.
+    result = real_core.put_sub("via_proxy", userinfo_http_source["url"], create=True, proxy="core")
+    assert result["userinfo"]["total"] == 1048576
+    checked = shell_proxy.check(real_core, url=userinfo_http_source["url"])
+    assert checked["ok"] is True and checked["status"] == 200

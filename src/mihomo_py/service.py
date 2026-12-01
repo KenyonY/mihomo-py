@@ -8,6 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .config import normalize_proxy_url
 from .errors import AppError, Message
 from .store import atomic_write
 
@@ -34,6 +35,7 @@ def build_exec_args(
     update_proxy: str = "auto",
     python_executable: str | None = None,
 ) -> list[str]:
+    update_proxy = normalize_proxy_url(update_proxy)
     args = [
         python_executable or sys.executable,
         "-m",
@@ -44,7 +46,12 @@ def build_exec_args(
         str(timeout),
     ]
     if binary:
-        args.extend(["--core-binary", str(binary)])
+        resolved_binary = (
+            str(Path(binary).expanduser().resolve())
+            if os.sep in str(binary) or str(binary).startswith((".", "~"))
+            else str(binary)
+        )
+        args.extend(["--core-binary", resolved_binary])
     args.extend(["core", "run"])
     if with_web:
         args.append("--with-web")
@@ -231,6 +238,11 @@ def install_service(data_dir: Path, *, system: bool = False, **kwargs) -> dict:
     path = Path(rendered["path"])
     path.parent.mkdir(parents=True, exist_ok=True)
     atomic_write(path, rendered["content"])
+    if rendered["manager"] == "systemd" and system:
+        try:
+            path.chmod(0o644)
+        except OSError:
+            pass
     if rendered["manager"] == "systemd":
         prefix = ["systemctl"] if system else ["systemctl", "--user"]
         _run_tool([*prefix, "daemon-reload"])

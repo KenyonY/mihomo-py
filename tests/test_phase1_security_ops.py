@@ -27,11 +27,14 @@ def test_validation_log_summary_redacts_urls_and_secrets():
     raw = (
         'time="2026-01-01" level=info msg="loading config"\n'
         'time="2026-01-01" level=fatal msg="parse proxy https://sub.example/x?token=SECRET123 '
-        'password=MYPASS failed: invalid type"\n'
+        'password: "PLAIN_PASS" secret=\\"QUOTED_SEC\\" '
+        "token='SINGLE_TOK' failed: invalid type\"\n"
     )
     summary = summarize_validation_log(raw)
     assert "SECRET123" not in summary
-    assert "MYPASS" not in summary
+    assert "PLAIN_PASS" not in summary
+    assert "QUOTED_SEC" not in summary
+    assert "SINGLE_TOK" not in summary
     assert "sub.example" not in summary
     assert "invalid type" in summary
 

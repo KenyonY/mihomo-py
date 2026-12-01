@@ -70,6 +70,18 @@ def test_service_render_linux_user_system_and_macos_plist(tmp_path):
         render_service(data_dir, system=True, platform_name="darwin")
     assert exc.value.code == 2
 
+    with pytest.raises(AppError) as exc:
+        render_service(data_dir, platform_name="linux", update_proxy="ftp://bad")
+    assert exc.value.kind == "invalid_proxy"
+
+    escaped = render_service(
+        data_dir,
+        platform_name="linux",
+        auto_update_hours=6,
+        update_proxy="http://user:p%40ss@127.0.0.1:7897",
+    )
+    assert "p%%40ss" in escaped["content"]
+
 
 def test_service_cli_render_and_dry_run(command):
     rendered = json.loads(command("service", "render", "--with-web").stdout)
@@ -153,6 +165,49 @@ def test_real_core_run_exits_nonzero_when_core_dies(real_core, command, source):
         _, stderr = proc.communicate(timeout=15)
         assert proc.returncode == 1
         assert "exited unexpectedly" in stderr
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+
+@pytest.mark.integration
+def test_real_core_run_survives_external_restart(real_core, command, source):
+    command("sub", "add", "work", str(source))
+    command("sub", "use", "work")
+
+    proc = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "mihomo_py",
+            "--data-dir",
+            str(real_core.store.root),
+            "--core-binary",
+            os.environ.get("MIHOMO_TEST_BINARY", str(core_path())),
+            "core",
+            "run",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        ready_line = proc.stderr.readline()
+        assert "mihomo-py core running" in ready_line, ready_line
+        old_pid = real_core.status()["pid"]
+
+        # Trigger an external core restart while core run is actively supervising.
+        restarted = json.loads(command("core", "restart").stdout)
+        assert restarted["healthy"] and restarted["pid"] != old_pid
+        time.sleep(1.5)
+        assert proc.poll() is None, proc.stderr.read()
+        assert real_core.status()["healthy"] and real_core.status()["pid"] == restarted["pid"]
+
+        proc.send_signal(signal.SIGTERM)
+        _, stderr = proc.communicate(timeout=15)
+        assert proc.returncode == 0, stderr
+        assert not real_core.status()["running"]
     finally:
         if proc.poll() is None:
             proc.kill()

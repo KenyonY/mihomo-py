@@ -403,15 +403,18 @@ def override_show(ctx, sub_name):
 @click.pass_context
 def override_set(ctx, source, sub_name, dry_run):
     """从文件或 -（stdin）设置覆写 YAML；经内核校验后生效。"""
-    if source == "-":
-        if sys.stdin.isatty():
-            raise AppError("missing_source", "请通过管道从 stdin 提供覆写 YAML 内容。", 2)
-        content = sys.stdin.read()
-    else:
-        path = Path(source).expanduser()
-        if not path.is_file():
-            raise AppError("not_found", "找不到覆写文件。", 3)
-        content = path.read_text(encoding="utf-8")
+    try:
+        if source == "-":
+            if sys.stdin.isatty():
+                raise AppError("missing_source", "请通过管道从 stdin 提供覆写 YAML 内容。", 2)
+            content = sys.stdin.read()
+        else:
+            path = Path(source).expanduser()
+            if not path.is_file():
+                raise AppError("not_found", "找不到覆写文件。", 3)
+            content = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise AppError("invalid_override", "覆写配置必须是 UTF-8 YAML 文本。", 2) from exc
     target = {"scope": "subscription" if sub_name else "global", "name": sub_name}
     mutate(
         ctx,

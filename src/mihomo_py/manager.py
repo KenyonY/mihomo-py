@@ -925,7 +925,15 @@ class Manager:
                 rotate_live_log(self.engine.log_path)
                 if started_web:
                     rotate_live_log(self.store.root / "web.log")
-                if not self.engine.running():
+                try:
+                    with self.store.lock():
+                        core_running = self.engine.running()
+                except AppError as exc:
+                    if exc.kind == "busy":
+                        # Another CLI/Web transaction is replacing or updating the core.
+                        continue
+                    raise
+                if not core_running:
                     log("mihomo core exited unexpectedly.")
                     exit_code = 1
                     break
@@ -952,13 +960,25 @@ class Manager:
                     self.stop_web()
                 except Exception as exc:
                     log(f"failed to stop web gateway: {exc}")
-            try:
-                with self.store.lock():
-                    self.engine.stop()
-            except Exception as exc:
-                log(f"failed to stop core cleanly: {exc}")
-                if exit_code == 0:
-                    exit_code = 1
+            stop_deadline = time.monotonic() + 10.0
+            while True:
+                try:
+                    with self.store.lock():
+                        self.engine.stop()
+                    break
+                except AppError as exc:
+                    if exc.kind == "busy" and time.monotonic() < stop_deadline:
+                        time.sleep(0.1)
+                        continue
+                    log(f"failed to stop core cleanly: {exc}")
+                    if exit_code == 0:
+                        exit_code = 1
+                    break
+                except Exception as exc:
+                    log(f"failed to stop core cleanly: {exc}")
+                    if exit_code == 0:
+                        exit_code = 1
+                    break
             for sig, handler in previous_handlers.items():
                 try:
                     signal.signal(sig, handler)

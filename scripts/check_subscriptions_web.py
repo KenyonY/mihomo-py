@@ -95,7 +95,10 @@ def main():
                             args=["--no-sandbox", "--no-proxy-server"],
                         )
                         try:
-                            context = browser.new_context(viewport={"width": 1280, "height": 800})
+                            context = browser.new_context(
+                                viewport={"width": 1280, "height": 800},
+                                locale="zh-CN",
+                            )
                             host = os.environ.get("MIHOMO_PY_WEB_TEST_HOST", "127.0.0.2")
                             authority = f"{host}:{ports[2]}"
                             external = []
@@ -149,13 +152,25 @@ def main():
                             expect(
                                 page.get_by_text("「second」已更新。", exact=True)
                             ).to_be_visible()
-                            second.get_by_role("button", name="修改来源", exact=True).click()
+                            second.get_by_role("button", name="编辑", exact=True).click()
                             page.get_by_label("订阅地址或服务器 YAML 路径").fill(source + "-EDIT")
                             page.get_by_role("button", name="保存", exact=True).click()
                             expect(page.get_by_role("dialog")).to_have_count(0)
                             assert manager.store.read()["subs"]["second"]["source"].endswith(
                                 "-EDIT"
                             )
+                            # Verify hot mode switch from Subscriptions bar preserves PID
+                            pid_before_mode = manager.status()["pid"]
+                            page.get_by_role("button", name="GLOBAL", exact=True).click()
+                            expect(
+                                page.get_by_text("路由模式已切换为 GLOBAL。", exact=True)
+                            ).to_be_visible()
+                            assert manager.status()["pid"] == pid_before_mode
+                            page.get_by_role("button", name="RULE", exact=True).click()
+                            expect(
+                                page.get_by_text("路由模式已切换为 RULE。", exact=True)
+                            ).to_be_visible()
+                            assert manager.status()["pid"] == pid_before_mode
                             content["yaml"] = "invalid Clash YAML"
                             second.get_by_role("button", name="更新", exact=True).click()
                             expect(page.get_by_role("alert")).to_be_visible()
@@ -179,7 +194,7 @@ def main():
                             page.wait_for_timeout(1200)
                             assert frames, "No authenticated gateway WebSocket frames"
                             page.get_by_role("button", name="订阅管理", exact=True).click()
-                            other_context = browser.new_context()
+                            other_context = browser.new_context(locale="zh-CN")
                             other_context.route("**/*", route)
                             other = other_context.new_page()
                             other.goto(f"http://{authority}/")
@@ -192,15 +207,15 @@ def main():
                             page.get_by_label("新登录密钥", exact=True).fill(custom_secret)
                             page.get_by_label("确认新密钥", exact=True).fill("different")
                             page.get_by_role("button", name="保存密钥", exact=True).click()
-                            expect(page.get_by_role("dialog").get_by_role("alert")).to_contain_text(
+                            expect(page.get_by_role("alert")).to_contain_text(
                                 "两次输入的密钥不一致"
                             )
                             page.get_by_label("确认新密钥", exact=True).fill(custom_secret)
                             page.get_by_role("button", name="保存密钥", exact=True).click()
-                            expect(page.get_by_role("dialog")).to_have_count(0)
                             expect(page.get_by_text(
                                 "登录密钥已修改。其他浏览器需使用新密钥重新登录。", exact=True
                             )).to_be_visible()
+                            page.get_by_role("button", name="订阅管理", exact=True).click()
                             assert manager.engine.controller_secret() == custom_secret
                             assert manager.status()["healthy"]
                             assert (

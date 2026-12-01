@@ -479,7 +479,7 @@ function App() {
                     <article
                       key={sub.name}
                       className="rounded-xl border border-slate-800 bg-slate-900/60 p-5"
-                      aria-label={sub.name}
+                      aria-label={copy.subAria(sub.name)}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-4">
                         <div className="min-w-0 flex-1">

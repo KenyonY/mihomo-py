@@ -31,7 +31,8 @@ from .store import (
 MAX_LOG_BYTES = 10 * 1024 * 1024
 _URL_RE = re.compile(r"[a-zA-Z][a-zA-Z0-9+.-]*://\S+")
 _SECRET_RE = re.compile(
-    r"(?i)\b(token|secret|password|passwd|pwd|uuid|auth|key)\s*([=:])\s*([^\s\"',;\]}]+)"
+    r'(?i)\b(token|secret|password|passwd|pwd|uuid|auth|key)\s*([=:])\s*'
+    r'(?:\\".*?\\"|\\"[^\s"]+|"[^"]*"|\'[^\']*\'|[^\s"\',;\]}]+)'
 )
 
 

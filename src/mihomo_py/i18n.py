@@ -83,6 +83,7 @@ MESSAGES = {
     "test_group": ("测试整组", "Test group"),
     "sort_default": ("排序：默认", "Sort: Default"),
     "sort_delay": ("排序：延迟", "Sort: Latency"),
+    "mode_switch": ("切换模式", "Switch mode"),
     "mode_switched": ("模式已切换为 {mode}。", "Routing mode switched to {mode}."),
     "group_delay_result": (
         "{group}：可用 {reachable}/{tested}",
@@ -109,8 +110,8 @@ MESSAGES = {
     ),
     "keyboard_help_title": ("键盘操作", "Keyboard shortcuts"),
     "help_text": (
-        "1 / 2 / 3    订阅 / 节点 / 日志\nTab / Shift-Tab    下一个 / 上一个控件\n↑ / ↓    选择列表行\nEnter    使用订阅 / 切换手动组节点\n/    搜索节点；Esc 清空并返回列表\ni    查看当前行完整信息\nCtrl-R    刷新\nCtrl-A    添加订阅\nF8    查看完整错误\nEnd    日志恢复跟随\n?    打开帮助\nEsc    关闭弹窗\nCtrl-C / Ctrl-Shift-C    复制选中的文本\nq / Ctrl-Q    退出（保留内核）\n\n输入框保留文本编辑快捷键；弹窗内不切换页面。\n● 表示已选订阅 / 生效节点，高亮背景表示正在浏览的行。\n订阅单击选择，双击、Enter 或使用按钮执行；运行中切换会重启内核。\n点击弹窗外部可关闭；执行中的表单需等待完成。\n日志可能包含订阅内部地址。",
-        "1 / 2 / 3    Subscriptions / Nodes / Logs\nTab / Shift-Tab    Next / previous control\n↑ / ↓    Select a list row\nEnter    Use a subscription / switch a manual group node\n/    Search nodes; Esc clears search and returns to the list\ni    View full details for the current row\nCtrl-R    Refresh\nCtrl-A    Add a subscription\nF8    View full error details\nEnd    Resume following logs\n?    Open help\nEsc    Close a dialog\nCtrl-C / Ctrl-Shift-C    Copy selected text\nq / Ctrl-Q    Exit (core keeps running)\n\nText inputs keep their editing shortcuts; dialogs do not change pages.\n● marks the selected subscription / active node; a highlighted background marks the row being browsed.\nSingle-click subscriptions to select; double-click, Enter, or the button applies them. Switching while running restarts the core.\nClick outside a dialog to close it; active forms must finish before closing.\nLogs may contain internal subscription addresses.",
+        "1 / 2 / 3    订阅 / 节点 / 日志\nTab / Shift-Tab    下一个 / 上一个控件\n↑ / ↓    选择列表行\nEnter    使用订阅 / 切换手动组节点\n/    搜索节点；Esc 清空并返回列表\nt    测试当前代理组全部节点延迟\ns    按延迟排序 / 默认顺序切换\nm    零中断热切换路由模式（RULE / GLOBAL / DIRECT）\ni    查看当前行完整信息\nCtrl-R    刷新\nCtrl-A    添加订阅\nF8    查看完整错误\nEnd    日志恢复跟随\n?    打开帮助\nEsc    关闭弹窗\nCtrl-C / Ctrl-Shift-C    复制选中的文本\nq / Ctrl-Q    退出（保留内核）\n\n输入框保留文本编辑快捷键；弹窗内不切换页面。\n● 表示已选订阅 / 生效节点，高亮背景表示正在浏览的行。\n订阅单击选择，双击、Enter 或使用按钮执行；运行中切换会重启内核。\n点击弹窗外部可关闭；执行中的表单需等待完成。\n日志可能包含订阅内部地址。",
+        "1 / 2 / 3    Subscriptions / Nodes / Logs\nTab / Shift-Tab    Next / previous control\n↑ / ↓    Select a list row\nEnter    Use a subscription / switch a manual group node\n/    Search nodes; Esc clears search and returns to the list\nt    Test latency for all nodes in the current group\ns    Toggle delay sorting / default order\nm    Hot-switch routing mode (RULE / GLOBAL / DIRECT)\ni    View full details for the current row\nCtrl-R    Refresh\nCtrl-A    Add a subscription\nF8    View full error details\nEnd    Resume following logs\n?    Open help\nEsc    Close a dialog\nCtrl-C / Ctrl-Shift-C    Copy selected text\nq / Ctrl-Q    Exit (core keeps running)\n\nText inputs keep their editing shortcuts; dialogs do not change pages.\n● marks the selected subscription / active node; a highlighted background marks the row being browsed.\nSingle-click subscriptions to select; double-click, Enter, or the button applies them. Switching while running restarts the core.\nClick outside a dialog to close it; active forms must finish before closing.\nLogs may contain internal subscription addresses.",
     ),
     "sub_details": ("订阅详情", "Subscription details"),
     "node_details": ("节点详情", "Node details"),
@@ -329,6 +330,25 @@ BACKEND_MESSAGES = {
     "拉取代理须为 direct、core、auto 或合法的 HTTP(S) 代理地址。": (
         "Fetch proxy must be direct, core, auto, or a valid HTTP(S) proxy URL."
     ),
+    "代理地址不能包含空格或控制字符。": (
+        "Proxy URL must not contain spaces or control characters."
+    ),
+    "节点测速超时或不可达。": "Node latency test timed out or was unreachable.",
+    "内核未返回有效的整组延迟结果。": "The core did not return valid group latency results.",
+    "路由模式须为 rule、global 或 direct。": "Routing mode must be rule, global, or direct.",
+    "内核未确认模式热切换。": "The core did not confirm the live mode switch.",
+    "覆写配置必须是 UTF-8 YAML 文本。": "Override configuration must be UTF-8 YAML text.",
+    "覆写配置超过 2 MiB 上限。": "Override configuration exceeds the 2 MiB limit.",
+    "无法解析覆写 YAML 配置。": "Could not parse the override YAML configuration.",
+    "覆写配置顶层必须是 YAML 映射对象。": "Override configuration must be a top-level YAML mapping.",
+    "覆写配置键名必须是字符串。": "Override configuration keys must be strings.",
+    "覆写配置不允许修改受控字段：{key}。": "Override configuration cannot modify managed key: {key}.",
+    "请使用 config set 或 tun 命令修改本机设置。": "Use config set or tun commands to change local settings.",
+    "{key} 必须是字符串列表。": "{key} must be a list of strings.",
+    "覆写配置中的 dns 必须是 YAML 对象。": "The dns section in override configuration must be a YAML mapping.",
+    "覆写配置不允许设置 dns.listen。": "Override configuration cannot set dns.listen.",
+    "覆写配置中的 hosts 必须是 YAML 对象。": "The hosts section in override configuration must be a YAML mapping.",
+    "覆写文件不是有效的 UTF-8 文本。": "The override file is not valid UTF-8 text.",
     "TUN 设置格式无效。": "Invalid TUN settings format.",
     "恢复设置备份。": "Restore a settings backup.",
     "TUN enabled 必须为布尔值。": "TUN enabled must be a boolean.",
