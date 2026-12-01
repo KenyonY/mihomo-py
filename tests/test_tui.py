@@ -595,9 +595,11 @@ async def test_subscription_progress_visible_while_validation_runs(tmp_path, mon
     gate = threading.Event()
     validating = threading.Event()
     app = MihomoApp(Manager(tmp_path / "home"))
-    monkeypatch.setattr(manager_module, "fetch", lambda *args, **kwargs: "proxies: []")
+    monkeypatch.setattr(
+        manager_module, "fetch_with_meta", lambda *args, **kwargs: ("proxies: []", None)
+    )
 
-    def validate(content, settings, name, *, progress=None):
+    def validate(content, settings, name, *, progress=None, overrides=()):
         progress("订阅已读取，正在校验配置…")
         validating.set()
         gate.wait(5)

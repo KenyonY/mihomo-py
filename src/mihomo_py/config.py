@@ -10,9 +10,52 @@ import yaml
 
 from .download import SubscriptionHTTPSHandler
 from .errors import AppError, Message
+from .override import apply_override, parse_override
 from .tun import configuration as tun_configuration
 
 MAX_BYTES = 8 * 1024 * 1024
+USERINFO_KEYS = ("upload", "download", "total", "expire")
+
+
+def parse_userinfo(header):
+    """Parse standard Clash Subscription-Userinfo header into non-negative ints."""
+    if not header or not isinstance(header, str):
+        return None
+    result = {}
+    for part in header.split(";"):
+        if "=" not in part:
+            continue
+        key, raw = part.split("=", 1)
+        key = key.strip().lower()
+        raw = raw.strip()
+        if key in USERINFO_KEYS:
+            try:
+                value = int(raw)
+            except ValueError:
+                continue
+            if value >= 0:
+                result[key] = value
+    return result or None
+
+
+def normalize_proxy_url(proxy):
+    if proxy in (None, "", "direct", "core", "auto"):
+        return proxy or "direct"
+    if any(character.isspace() or ord(character) < 32 or ord(character) == 127
+           for character in proxy):
+        raise AppError("invalid_proxy", "代理地址不能包含空格或控制字符。", 2)
+    try:
+        parsed = urllib.parse.urlsplit(proxy)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            raise ValueError
+        _ = parsed.port
+    except ValueError as exc:
+        raise AppError(
+            "invalid_proxy",
+            "拉取代理须为 direct、core、auto 或合法的 HTTP(S) 代理地址。",
+            2,
+        ) from exc
+    return parsed.geturl()
 
 
 def check_name(name):
@@ -50,26 +93,39 @@ def source_label(source):
     return source
 
 
-def fetch(source, *, progress=None):
+def fetch(source, *, progress=None, proxy_url=None):
+    content, _ = fetch_with_meta(source, progress=progress, proxy_url=proxy_url)
+    return content
+
+
+def fetch_with_meta(source, *, progress=None, proxy_url=None):
     try:
-        return _fetch_once(source)
+        return _fetch_once(source, proxy_url=proxy_url)
     except AppError as exc:
         if exc.kind != "download_timeout" or not source.startswith(("http://", "https://")):
             raise
         if progress:
             progress("订阅连接或读取超时，正在重试一次…")
-        return _fetch_once(source)
+        return _fetch_once(source, proxy_url=proxy_url)
 
 
-def _fetch_once(source):
+def _fetch_once(source, *, proxy_url=None):
+    userinfo = None
     try:
         if source.startswith(("http://", "https://")):
-            # Subscriptions are fetched directly, even when the shell exports proxy variables.
-            opener = urllib.request.build_opener(
-                urllib.request.ProxyHandler({}), SubscriptionHTTPSHandler()
-            )
+            if proxy_url:
+                opener = urllib.request.build_opener(
+                    urllib.request.ProxyHandler({"http": proxy_url, "https": proxy_url}),
+                    urllib.request.HTTPSHandler(),
+                )
+            else:
+                # Subscriptions are fetched directly unless an explicit proxy is selected.
+                opener = urllib.request.build_opener(
+                    urllib.request.ProxyHandler({}), SubscriptionHTTPSHandler()
+                )
             request = urllib.request.Request(source, headers={"User-Agent": "Clash.Meta/mihomo-py"})
             with opener.open(request, timeout=20) as response:
+                userinfo = parse_userinfo(response.headers.get("Subscription-Userinfo"))
                 data = response.read(MAX_BYTES + 1)
         else:
             with Path(source).open("rb") as stream:
@@ -104,7 +160,7 @@ def _fetch_once(source):
     except UnicodeDecodeError as exc:
         raise AppError("invalid_config", "配置必须是 UTF-8 YAML。", 2) from exc
     parse(content)
-    return content
+    return content, userinfo
 
 
 def parse(content):
@@ -119,8 +175,11 @@ def parse(content):
     return value
 
 
-def render(content, settings, secret, *, dashboard=None):
+def render(content, settings, secret, *, dashboard=None, overrides=()):
     config = copy.deepcopy(parse(content))
+    for item in overrides:
+        parsed = parse_override(item) if isinstance(item, str) else item
+        config = apply_override(config, parsed)
     # Local settings own both listeners and the bundled UI. Subscriptions cannot expose them.
     for key in (
         "external-doh-server",

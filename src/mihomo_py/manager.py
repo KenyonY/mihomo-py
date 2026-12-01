@@ -16,12 +16,27 @@ from uuid import uuid4
 
 import yaml
 
+from . import proxy as shell_proxy
 from . import tun
 from .bundle import dashboard_root
-from .config import check_name, fetch, normalize_source, parse, source_label
+from .config import (
+    check_name,
+    fetch_with_meta,
+    normalize_proxy_url,
+    normalize_source,
+    parse,
+    source_label,
+)
 from .engine import Engine, fingerprint, process_identity, reap_process, rotate_log
 from .errors import AppError, Message
 from .geodata import snapshot_geodata
+from .override import (
+    effective_override_texts,
+    global_override_path,
+    parse_override,
+    read_override_text,
+    subscription_override_path,
+)
 from .process import stop_process
 from .store import (
     Store,
@@ -57,12 +72,114 @@ class Manager:
 
     def describe(self, state, name, *, full_source=False):
         sub = state["subs"][name]
-        return {
+        result = {
             "name": name,
             "selected": name == state["selected"],
             "source": sub["source"] if full_source else source_label(sub["source"]),
             "updated_at": sub["updated_at"],
         }
+        if sub.get("userinfo"):
+            result["userinfo"] = sub["userinfo"]
+        return result
+
+    def _overrides_for(self, cache_key):
+        return effective_override_texts(self.store.root, cache_key)
+
+    def _override_path(self, state, name=None):
+        if name is None:
+            return global_override_path(self.store.root), None
+        resolved_name, sub = self.subscription(state, name)
+        return subscription_override_path(self.store.root, sub["cache_key"]), resolved_name
+
+    def get_override(self, name=None):
+        state = self.store.read()
+        path, resolved = self._override_path(state, name)
+        content = read_override_text(path)
+        return {
+            "scope": "global" if resolved is None else "subscription",
+            "name": resolved,
+            "configured": bool(content.strip()),
+            "content": content,
+        }
+
+    def set_override(self, content, *, name=None):
+        parse_override(content)
+        state = self.store.read()
+        path, resolved = self._override_path(state, name)
+        previous_text = read_override_text(path)
+        previous_exists = path.exists()
+        running = self.engine.running()
+
+        def proposed_overrides(cache_key):
+            global_path = global_override_path(self.store.root)
+            global_text = content if resolved is None else read_override_text(global_path)
+            sub_path = subscription_override_path(self.store.root, cache_key)
+            is_target_sub = resolved is not None and sub_path == path
+            sub_text = content if is_target_sub else read_override_text(sub_path)
+            return tuple(text for text in (global_text, sub_text) if text.strip())
+
+        if resolved is not None:
+            target_sub = state["subs"][resolved]
+            self.engine.validate(
+                target_sub["content"],
+                state["settings"],
+                target_sub["cache_key"],
+                overrides=proposed_overrides(target_sub["cache_key"]),
+            )
+        elif state["selected"]:
+            selected_sub = state["subs"][state["selected"]]
+            self.engine.validate(
+                selected_sub["content"],
+                state["settings"],
+                selected_sub["cache_key"],
+                overrides=proposed_overrides(selected_sub["cache_key"]),
+            )
+
+        affected_running = bool(
+            running
+            and running["subscription"] in state["subs"]
+            and (resolved is None or running["subscription"] == resolved)
+        )
+        previous_runtime = self.engine.runtime_path.read_text() if affected_running else None
+        replaced = False
+        try:
+            if affected_running:
+                run_name = running["subscription"]
+                run_sub = state["subs"][run_name]
+                overrides = proposed_overrides(run_sub["cache_key"])
+                digest = fingerprint(run_sub["content"], running["settings"], overrides)
+                if running["fingerprint"] != digest:
+                    self.engine.replace(
+                        run_sub["content"],
+                        running["settings"],
+                        run_name,
+                        cache_key=run_sub["cache_key"],
+                        overrides=overrides,
+                    )
+                    replaced = True
+            if content.strip():
+                atomic_write(path, content if content.endswith("\n") else content + "\n")
+            else:
+                path.unlink(missing_ok=True)
+        except BaseException:
+            if previous_exists:
+                atomic_write(path, previous_text)
+            else:
+                path.unlink(missing_ok=True)
+            if replaced and previous_runtime is not None:
+                self.engine.restore_runtime(
+                    previous_runtime,
+                    running["subscription"],
+                    running["settings"],
+                    running["fingerprint"],
+                    running["secret"],
+                    data_directory=running["data_dir"],
+                )
+            raise
+        return self.get_override(resolved)
+
+    def clear_override(self, *, name=None):
+        return self.set_override("", name=name)
 
     def show_sub(self, name=None, *, include_cache_key=False):
         state = self.store.read()
@@ -161,7 +278,12 @@ class Manager:
                     engine.data_path(sub["cache_key"], config),
                 )
                 snapshot_geodata(self.store.root / "geodata", engine.root / "geodata")
-                engine.validate(sub["content"], settings, sub["cache_key"])
+                engine.validate(
+                    sub["content"],
+                    settings,
+                    sub["cache_key"],
+                    overrides=self._overrides_for(sub["cache_key"]),
+                )
             except AppError as exc:
                 raise AppError(exc.kind, exc.message, exc.code,
                                "检查订阅 DNS、协议栈及本地 provider 路径；"
@@ -366,15 +488,23 @@ class Manager:
             # Editing a subscription must not apply a different saved selection/settings.
             name = new_name if running and running["subscription"] == old_name else None
             settings = running["settings"] if running else settings
+        overrides = ()
         if running and name:
             _, sub = self.subscription(new, name)
-            digest = fingerprint(sub["content"], settings)
+            overrides = self._overrides_for(sub["cache_key"])
+            digest = fingerprint(sub["content"], settings, overrides)
             replacement_required = (
                 running["subscription"] != name or running["fingerprint"] != digest
             )
         try:
             if replacement_required:
-                self.engine.replace(sub["content"], settings, name, cache_key=sub["cache_key"])
+                self.engine.replace(
+                    sub["content"],
+                    settings,
+                    name,
+                    cache_key=sub["cache_key"],
+                    overrides=overrides,
+                )
             self.store.save(new)
         except BaseException:
             # Ctrl-C may arrive before or after the atomic rename commit point.
@@ -432,8 +562,9 @@ class Manager:
             raise
         return {"changed": True}
 
-    def put_sub(self, name, source=None, *, create=False, progress=None):
+    def put_sub(self, name, source=None, *, create=False, progress=None, proxy="direct"):
         check_name(name)
+        proxy = normalize_proxy_url(proxy)
         old = self.store.read()
         if create and name in old["subs"]:
             raise AppError(
@@ -444,9 +575,11 @@ class Manager:
             )
         if not create:
             _, existing = self.subscription(old, name)
-            return self.edit_sub(name, source=source or existing["source"], progress=progress)
+            return self.edit_sub(
+                name, source=source or existing["source"], progress=progress, proxy=proxy
+            )
         new = copy.deepcopy(old)
-        sub = self._read_sub(source, "sub:" + uuid4().hex, progress=progress)
+        sub = self._read_sub(source, "sub:" + uuid4().hex, progress=progress, proxy=proxy)
         new["subs"][name] = sub
         directory = self.engine.data_path(sub["cache_key"], parse(sub["content"]))
         created = not directory.exists()
@@ -462,29 +595,73 @@ class Manager:
             raise
         return self.describe(new, name)
 
-    def _read_sub(self, source, cache_key, *, progress=None):
+    def _core_proxy_url(self):
+        running = self.engine.running()
+        if not running or not self.engine.healthy(running):
+            return None
+        return shell_proxy.proxy_url(running["settings"], "http")
+
+    def _read_sub(self, source, cache_key, *, progress=None, proxy="direct"):
         source = normalize_source(source)
+        proxy = normalize_proxy_url(proxy)
         if progress:
             progress("正在读取订阅来源…")
-        content = fetch(source, progress=progress)
-        return {
+        if proxy == "direct" or not source.startswith(("http://", "https://")):
+            content, userinfo = fetch_with_meta(source, progress=progress)
+        elif proxy == "core":
+            core_proxy = self._core_proxy_url()
+            if not core_proxy:
+                raise AppError(
+                    "core_stopped",
+                    "内核未运行或不健康，无法经当前代理拉取订阅。",
+                    3,
+                    "先运行 core start，或改用 --proxy direct。",
+                )
+            content, userinfo = fetch_with_meta(source, progress=progress, proxy_url=core_proxy)
+        elif proxy == "auto":
+            try:
+                content, userinfo = fetch_with_meta(source, progress=progress)
+            except AppError as exc:
+                if exc.kind not in ("download_timeout", "source_unavailable"):
+                    raise
+                core_proxy = self._core_proxy_url()
+                if not core_proxy:
+                    raise
+                if progress:
+                    progress("直连失败，尝试通过当前运行代理拉取…")
+                content, userinfo = fetch_with_meta(
+                    source, progress=progress, proxy_url=core_proxy
+                )
+        else:
+            content, userinfo = fetch_with_meta(source, progress=progress, proxy_url=proxy)
+        record = {
             "source": source,
             "content": content,
             "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "cache_key": cache_key,
         }
+        if userinfo:
+            record["userinfo"] = userinfo
+        return record
 
     def _validate_sub(self, sub, settings, *, progress=None):
-        self.engine.validate(sub["content"], settings, sub["cache_key"], progress=progress)
+        self.engine.validate(
+            sub["content"],
+            settings,
+            sub["cache_key"],
+            progress=progress,
+            overrides=self._overrides_for(sub["cache_key"]),
+        )
         if progress:
             progress("配置校验通过，正在应用并保存订阅…")
 
     def edit_sub(
         self, name, *, source=None, rename=None, progress=None, expected_cache_key=None,
-        allow_restart=True,
+        allow_restart=True, proxy="direct",
     ):
         """Call under the instance lock; commit a name/source edit as one change."""
         check_name(name)
+        proxy = normalize_proxy_url(proxy)
         old = self.store.read()
         _, existing = self.subscription(old, name)
         if expected_cache_key is not None and existing["cache_key"] != expected_cache_key:
@@ -501,7 +678,7 @@ class Manager:
                 raise AppError("restart_required", "订阅已启动，保存将重启。确认后请再次保存。", 5)
         sub = existing
         if source is not None:
-            sub = self._read_sub(source, existing["cache_key"], progress=progress)
+            sub = self._read_sub(source, existing["cache_key"], progress=progress, proxy=proxy)
             self._validate_sub(sub, old["settings"], progress=progress)
         new = copy.deepcopy(old)
         new["subs"] = {
@@ -536,6 +713,7 @@ class Manager:
             new["selected"] = None
         self.store.save(new)
         self._cleanup_removed_data(removed, new, running)
+        subscription_override_path(self.store.root, removed["cache_key"]).unlink(missing_ok=True)
         return {"removed": name}
 
     def _cleanup_removed_data(self, removed_sub, state, running):
@@ -579,7 +757,12 @@ class Manager:
             if new["settings"]["tun"]["enabled"]:
                 tun.preflight(new["settings"]["tun"], self.engine.running())
                 name, sub = self.subscription(new)
-                self.engine.validate(sub["content"], new["settings"], sub["cache_key"])
+                self.engine.validate(
+                    sub["content"],
+                    new["settings"],
+                    sub["cache_key"],
+                    overrides=self._overrides_for(sub["cache_key"]),
+                )
             elif not self.engine.running():
                 # A crashed TUN core can leave policy rules behind. Do not hide
                 # failed cleanup by merely persisting a disabled setting.
@@ -592,6 +775,7 @@ class Manager:
     def start(self, restart=False):
         state = self.store.read()
         name, sub = self.subscription(state)
+        overrides = self._overrides_for(sub["cache_key"])
         running = self.engine.running()
         if not restart and running:
             if (
@@ -600,11 +784,18 @@ class Manager:
                 == fingerprint(
                     sub["content"],
                     state["settings"],
+                    overrides,
                 )
                 and self.engine.healthy(running)
                 and (not state["settings"]["tun"]["enabled"]
                      or tun.observation(running)["active"])
             ):
                 return self.status()
-        self.engine.replace(sub["content"], state["settings"], name, cache_key=sub["cache_key"])
+        self.engine.replace(
+            sub["content"],
+            state["settings"],
+            name,
+            cache_key=sub["cache_key"],
+            overrides=overrides,
+        )
         return self.status()

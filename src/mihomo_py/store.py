@@ -163,6 +163,15 @@ class Store:
                     raise ValueError
                 if not sub["cache_key"] or sub["cache_key"] in cache_keys:
                     raise ValueError
+                userinfo = sub.get("userinfo")
+                if userinfo is not None:
+                    if not isinstance(userinfo, dict) or not all(
+                        key in ("upload", "download", "total", "expire")
+                        and type(val) is int
+                        and val >= 0
+                        for key, val in userinfo.items()
+                    ):
+                        raise ValueError
                 cache_keys.add(sub["cache_key"])
             return state
         except (ValueError, KeyError, TypeError) as exc:

@@ -8,7 +8,7 @@ import click
 
 from . import __version__, privilege
 from . import proxy as shell_proxy
-from .config import check_name, normalize_source, source_label
+from .config import check_name, normalize_proxy_url, normalize_source, source_label
 from .controller import DEFAULT_TEST_URL, Controller
 from .engine import read_tail_lines
 from .errors import AppError
@@ -228,18 +228,29 @@ def sub_show(ctx, name):
 @sub.command("add")
 @click.argument("name")
 @click.argument("source")
+@click.option(
+    "--proxy",
+    "fetch_proxy",
+    default="direct",
+    show_default=True,
+    help="远程拉取方式：direct / core / auto / http(s)://代理地址。",
+)
 @click.option("--dry-run", is_flag=True, help="仅输出计划，不下载、不写入。")
 @click.pass_context
-def sub_add(ctx, name, source, dry_run):
+def sub_add(ctx, name, source, fetch_proxy, dry_run):
     """下载并校验新订阅；SOURCE 为 URL、文件路径或 -（从 stdin 读地址）。"""
     check_name(name)
     source = read_source(source)
+    fetch_proxy = normalize_proxy_url(fetch_proxy)
+    target = {"name": name, "source": source_label(source)}
+    if fetch_proxy != "direct":
+        target["proxy"] = source_label(fetch_proxy) if "://" in fetch_proxy else fetch_proxy
     mutate(
         ctx,
         "sub.add",
-        {"name": name, "source": source_label(source)},
+        target,
         dry_run,
-        lambda: ctx.obj["manager"].put_sub(name, source, create=True),
+        lambda: ctx.obj["manager"].put_sub(name, source, create=True, proxy=fetch_proxy),
     )
 
 
@@ -247,9 +258,16 @@ def sub_add(ctx, name, source, dry_run):
 @click.argument("name")
 @click.argument("source", required=False)
 @click.option("--rename", help="修改订阅名称，保留缓存；运行中会重启。")
+@click.option(
+    "--proxy",
+    "fetch_proxy",
+    default="direct",
+    show_default=True,
+    help="远程拉取方式：direct / core / auto / http(s)://代理地址。",
+)
 @click.option("--dry-run", is_flag=True)
 @click.pass_context
-def sub_set(ctx, name, source, rename, dry_run):
+def sub_set(ctx, name, source, rename, fetch_proxy, dry_run):
     """修改名称或来源；失败保留旧订阅。SOURCE 为 URL、路径或 -（stdin）。
 
     \b
@@ -257,12 +275,15 @@ def sub_set(ctx, name, source, rename, dry_run):
           mihomo-py sub set work - --rename office
     """
     check_name(name)
+    fetch_proxy = normalize_proxy_url(fetch_proxy)
     if source is None and rename is None:
         raise click.UsageError("至少提供 SOURCE 或 --rename。")
     target = {"name": name}
     if source is not None:
         source = read_source(source)
         target["source"] = source_label(source)
+        if fetch_proxy != "direct":
+            target["proxy"] = source_label(fetch_proxy) if "://" in fetch_proxy else fetch_proxy
     if rename is not None:
         check_name(rename)
         target["rename"] = rename
@@ -271,19 +292,32 @@ def sub_set(ctx, name, source, rename, dry_run):
         "sub.set",
         target,
         dry_run,
-        lambda: ctx.obj["manager"].edit_sub(name, source=source, rename=rename),
+        lambda: ctx.obj["manager"].edit_sub(
+            name, source=source, rename=rename, proxy=fetch_proxy
+        ),
     )
 
 
 @sub.command("update")
 @click.argument("name", required=False)
+@click.option(
+    "--proxy",
+    "fetch_proxy",
+    default="direct",
+    show_default=True,
+    help="远程拉取方式：direct / core / auto / http(s)://代理地址。",
+)
 @click.option("--dry-run", is_flag=True)
 @click.pass_context
-def sub_update(ctx, name, dry_run):
+def sub_update(ctx, name, fetch_proxy, dry_run):
     """重新读取来源并校验；省略 NAME 时更新当前订阅。"""
+    fetch_proxy = normalize_proxy_url(fetch_proxy)
     manager = ctx.obj["manager"]
     name, _ = manager.subscription(manager.store.read(), name)
-    mutate(ctx, "sub.update", {"name": name}, dry_run, lambda: manager.put_sub(name))
+    target = {"name": name}
+    if fetch_proxy != "direct":
+        target["proxy"] = source_label(fetch_proxy) if "://" in fetch_proxy else fetch_proxy
+    mutate(ctx, "sub.update", target, dry_run, lambda: manager.put_sub(name, proxy=fetch_proxy))
 
 
 @sub.command("use")
@@ -307,6 +341,71 @@ def sub_remove(ctx, name, yes, dry_run):
             raise AppError("confirmation_required", "删除订阅需要 --yes。", 2)
         click.confirm(f"删除订阅 {name}？", abort=True, err=True)
     mutate(ctx, "sub.remove", {"name": name}, dry_run, lambda: ctx.obj["manager"].remove(name))
+
+
+@cli.group()
+def override():
+    """管理全局或订阅级 YAML 规则/配置覆写（更新订阅后仍保留）。"""
+
+
+@override.command("show")
+@click.option("--sub", "sub_name", help="查看指定订阅的覆写；省略时查看全局覆写。")
+@click.pass_context
+def override_show(ctx, sub_name):
+    """查看当前生效的覆写 YAML。"""
+    result = ctx.obj["manager"].get_override(sub_name)
+    if ctx.obj["format"] == "table":
+        click.echo(result["content"] if result["configured"] else "未配置覆写。")
+    else:
+        emit(result, ctx.obj["format"])
+
+
+@override.command("set")
+@click.argument("source")
+@click.option("--sub", "sub_name", help="应用到指定订阅；省略时应用到全局。")
+@click.option("--dry-run", is_flag=True)
+@click.pass_context
+def override_set(ctx, source, sub_name, dry_run):
+    """从文件或 -（stdin）设置覆写 YAML；经内核校验后生效。"""
+    if source == "-":
+        if sys.stdin.isatty():
+            raise AppError("missing_source", "请通过管道从 stdin 提供覆写 YAML 内容。", 2)
+        content = sys.stdin.read()
+    else:
+        path = Path(source).expanduser()
+        if not path.is_file():
+            raise AppError("not_found", "找不到覆写文件。", 3)
+        content = path.read_text(encoding="utf-8")
+    target = {"scope": "subscription" if sub_name else "global", "name": sub_name}
+    mutate(
+        ctx,
+        "override.set",
+        target,
+        dry_run,
+        lambda: ctx.obj["manager"].set_override(content, name=sub_name),
+    )
+
+
+@override.command("clear")
+@click.option("--sub", "sub_name", help="清空指定订阅的覆写；省略时清空全局覆写。")
+@click.option("--yes", is_flag=True, help="确认清空覆写配置。")
+@click.option("--dry-run", is_flag=True)
+@click.pass_context
+def override_clear(ctx, sub_name, yes, dry_run):
+    """清空全局或订阅级覆写配置。"""
+    if not dry_run and not yes:
+        if not sys.stdin.isatty():
+            raise AppError("confirmation_required", "清空覆写需要 --yes。", 2)
+        label = f"订阅 {sub_name} 的覆写" if sub_name else "全局覆写"
+        click.confirm(f"清空{label}？", abort=True, err=True)
+    target = {"scope": "subscription" if sub_name else "global", "name": sub_name}
+    mutate(
+        ctx,
+        "override.clear",
+        target,
+        dry_run,
+        lambda: ctx.obj["manager"].clear_override(name=sub_name),
+    )
 
 
 @cli.group()

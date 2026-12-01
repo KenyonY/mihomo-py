@@ -184,6 +184,11 @@ MESSAGES = {
     "add_dialog": ("添加订阅", "Add subscription"),
     "sub_name": ("订阅名称", "Subscription name"),
     "sub_source": ("订阅 URL 或本地 YAML 路径", "Subscription URL or local YAML path"),
+    "sub_proxy": ("拉取方式", "Fetch method"),
+    "fetch_direct": ("直连（默认）", "Direct (default)"),
+    "fetch_auto": ("自动（直连失败走当前代理）", "Auto (fallback to running proxy)"),
+    "fetch_core": ("经当前运行代理拉取", "Via running proxy"),
+    "traffic": ("流量与到期", "Traffic & expiry"),
     "added": ("已添加订阅，按 Enter 使用。", "Subscription added. Press Enter to use it."),
     "switch_sub": ("切换订阅", "Switch subscription"),
     "sub_used_start": (
@@ -295,9 +300,23 @@ MESSAGES = {
         "订阅连接或读取超时，正在重试一次…",
         "The subscription timed out while connecting or reading; retrying once…",
     ),
+    "retrying_proxy": (
+        "直连失败，尝试通过当前运行代理拉取…",
+        "Direct fetch failed; retrying via running proxy…",
+    ),
 }
 
 BACKEND_MESSAGES = {
+    "直连失败，尝试通过当前运行代理拉取…": "Direct fetch failed; retrying via running proxy…",
+    "内核未运行或不健康，无法经当前代理拉取订阅。": (
+        "The core is not running or healthy; cannot fetch via the running proxy."
+    ),
+    "先运行 core start，或改用 --proxy direct。": (
+        "Run core start first, or use --proxy direct."
+    ),
+    "拉取代理须为 direct、core、auto 或合法的 HTTP(S) 代理地址。": (
+        "Fetch proxy must be direct, core, auto, or a valid HTTP(S) proxy URL."
+    ),
     "TUN 设置格式无效。": "Invalid TUN settings format.",
     "恢复设置备份。": "Restore a settings backup.",
     "TUN enabled 必须为布尔值。": "TUN enabled must be a boolean.",

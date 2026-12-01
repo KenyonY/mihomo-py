@@ -4,6 +4,7 @@ import asyncio
 import errno
 import os
 from dataclasses import replace
+from datetime import datetime, timezone
 from itertools import chain
 
 from rich.text import Text
@@ -349,6 +350,35 @@ class Form(Dialog):
         self.action_cancel()
 
 
+def format_bytes(size):
+    units = ("B", "KiB", "MiB", "GiB", "TiB")
+    value = float(size)
+    for unit in units:
+        if value < 1024 or unit == units[-1]:
+            return f"{value:.2f} {unit}" if unit != "B" else f"{int(value)} B"
+        value /= 1024
+    return f"{size} B"
+
+
+def format_userinfo(userinfo, language="zh"):
+    if not userinfo:
+        return ""
+    parts = []
+    used = userinfo.get("upload", 0) + userinfo.get("download", 0)
+    total = userinfo.get("total")
+    if total:
+        percent = min(999, round(used * 100 / total))
+        parts.append(f"{format_bytes(used)} / {format_bytes(total)} ({percent}%)")
+    elif "upload" in userinfo or "download" in userinfo:
+        parts.append(format_bytes(used))
+    expire = userinfo.get("expire")
+    if expire:
+        date_str = datetime.fromtimestamp(expire, tz=timezone.utc).strftime("%Y-%m-%d")
+        label = "到期" if language == "zh" else "Expires"
+        parts.append(f"{label} {date_str}")
+    return " · ".join(parts)
+
+
 class SubscriptionEditor(Form):
     def __init__(self, app, sub):
         self.subscription = sub
@@ -357,16 +387,28 @@ class SubscriptionEditor(Form):
             [
                 ("sub-name", app.t("sub_name"), sub["name"], False),
                 ("sub-source", app.t("sub_source"), sub["source"], False),
+                ("sub-proxy", app.t("sub_proxy"), "direct", False),
             ],
             self.save,
+            choices={"sub-proxy": app.fetch_proxy_choices()},
             notes=app.subscription_summary(sub),
             footer_note=app.t("edit_restart_note" if sub["running"] else "edit_note"),
             verbatim_fields=("sub-source",),
         )
 
     def compose_fields(self):
-        yield from super().compose_fields()
-        yield Button(self.app.t("copy_source"), id="source-copy")
+        if self.notes:
+            yield Static(self.notes, id="form-summary", markup=False)
+        for key, label, value, password in self.fields:
+            yield Static(label, markup=False, classes="field-label")
+            if key in self.choices:
+                yield Select(
+                    self.choices[key], value=value, allow_blank=False, id=key, compact=True,
+                )
+            else:
+                yield Input(value=value, password=password, id=key, compact=True)
+            if key == "sub-source":
+                yield Button(self.app.t("copy_source"), id="source-copy")
 
     def changes(self):
         values = {
@@ -407,6 +449,7 @@ class SubscriptionEditor(Form):
                     source=changes.get("source"), progress=self.app.subscription_progress,
                     expected_cache_key=self.subscription["cache_key"],
                     allow_restart=self.subscription["running"],
+                    proxy=values.get("sub-proxy", "direct"),
                 )
             except AppError as error:
                 if error.kind == "restart_required":
@@ -1318,6 +1361,13 @@ class MihomoApp(App):
         if not self.last_error:
             self.query_one("#message", Static).update(self.t("keep_core"))
 
+    def fetch_proxy_choices(self):
+        return [
+            (self.t("fetch_direct"), "direct"),
+            (self.t("fetch_auto"), "auto"),
+            (self.t("fetch_core"), "core"),
+        ]
+
     def action_add(self):
         if self.busy or isinstance(self.screen, ModalScreen):
             return
@@ -1327,6 +1377,7 @@ class MihomoApp(App):
                 [
                     ("sub-name", self.t("sub_name"), "", False),
                     ("sub-source", self.t("sub_source"), "", False),
+                    ("sub-proxy", self.t("sub_proxy"), "direct", False),
                 ],
                 lambda values, form: self.operate(
                     self.t("add_dialog"),
@@ -1335,11 +1386,13 @@ class MihomoApp(App):
                         values["sub-source"],
                         create=True,
                         progress=self.subscription_progress,
+                        proxy=values.get("sub-proxy", "direct"),
                     ),
                     form,
                     focus=("#subs", values["sub-name"]),
                     success=self.t("added"),
                 ),
+                choices={"sub-proxy": self.fetch_proxy_choices()},
                 verbatim_fields=("sub-source",),
             )
         )
@@ -1504,13 +1557,17 @@ class MihomoApp(App):
             )
 
     def subscription_summary(self, sub):
-        return "\n".join([
+        lines = [
             self.label("updated", sub["updated_at"]),
             self.t(
                 "selected_running", selected=self.t("yes" if sub["selected"] else "no"),
                 running=self.t("yes" if sub["running"] else "no"),
             ),
-        ])
+        ]
+        usage = format_userinfo(sub.get("userinfo"), self.language)
+        if usage:
+            lines.append(self.label("traffic", usage))
+        return "\n".join(lines)
 
     async def show_subscription(self, name, *, edit=False):
         try:

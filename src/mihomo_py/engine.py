@@ -103,8 +103,11 @@ def reap_process(process):
     ).start()
 
 
-def fingerprint(content, settings):
-    return hashlib.sha256((content + json.dumps(settings, sort_keys=True)).encode()).hexdigest()
+def fingerprint(content, settings, overrides=()):
+    payload = content + json.dumps(settings, sort_keys=True)
+    if overrides:
+        payload += "\0" + json.dumps(list(overrides))
+    return hashlib.sha256(payload.encode()).hexdigest()
 
 
 def command_matches(cmdline, command):
@@ -183,15 +186,15 @@ class Engine:
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         return directory
 
-    def validate(self, content, settings, cache_key, *, progress=None):
+    def validate(self, content, settings, cache_key, *, progress=None, overrides=()):
         binary = self.executable()
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         config = parse(content)
         data_dir = self.data_dir(cache_key, config)
         with geodata_transaction(data_dir):
-            self._validate(content, settings, binary, data_dir, config, progress)
+            self._validate(content, settings, binary, data_dir, config, progress, overrides)
 
-    def _validate(self, content, settings, binary, data_dir, config, progress):
+    def _validate(self, content, settings, binary, data_dir, config, progress, overrides=()):
         if progress:
             progress("订阅已读取，正在准备地理数据…")
         copied = seed_geodata(self.root, data_dir, config)
@@ -204,7 +207,15 @@ class Engine:
         fd, temporary = tempfile.mkstemp(prefix=".check-", suffix=".yaml", dir=self.root)
         try:
             with os.fdopen(fd, "w") as stream:
-                stream.write(render(content, settings, "validation-only", dashboard=dashboard))
+                stream.write(
+                    render(
+                        content,
+                        settings,
+                        "validation-only",
+                        dashboard=dashboard,
+                        overrides=overrides,
+                    )
+                )
             try:
                 result = subprocess.run(
                     [binary, "-t", "-d", str(data_dir), "-f", temporary],
@@ -577,14 +588,14 @@ class Engine:
             atomic_write(secret_path, secret + "\n")
         return secret
 
-    def replace(self, content, settings, name, *, cache_key):
-        self.validate(content, settings, cache_key)
+    def replace(self, content, settings, name, *, cache_key, overrides=()):
+        self.validate(content, settings, cache_key, overrides=overrides)
         secret = self.controller_secret()
         directory = self.data_dir(cache_key, parse(content))
         dashboard = seed_dashboard(directory)
-        compiled = render(content, settings, secret, dashboard=dashboard)
+        compiled = render(content, settings, secret, dashboard=dashboard, overrides=overrides)
         return self.replace_runtime(
-            compiled, name, settings, fingerprint(content, settings), secret,
+            compiled, name, settings, fingerprint(content, settings, overrides), secret,
             data_directory=directory,
         )
 
