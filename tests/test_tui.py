@@ -512,7 +512,7 @@ rules: ["MATCH,DIRECT"]
         app.query_one(TabbedContent).active = "logs"
         app.action_refresh()
         await settled(app, pilot)
-        assert "Mihomo" in str(app.query_one("#log-text", Static).content)
+        assert "RESTful API listening" in str(app.query_one("#log-text", Static).content)
 
 
 async def test_settings_host_validation_save_and_display(tmp_path):

@@ -288,11 +288,12 @@ class Manager:
                     engine.data_path(sub["cache_key"], config),
                 )
                 snapshot_geodata(self.store.root / "geodata", engine.root / "geodata")
+                overrides = self._overrides_for(sub["cache_key"])
                 engine.validate(
                     sub["content"],
                     settings,
                     sub["cache_key"],
-                    overrides=self._overrides_for(sub["cache_key"]),
+                    **({"overrides": overrides} if overrides else {}),
                 )
             except AppError as exc:
                 raise AppError(exc.kind, exc.message, exc.code,
@@ -767,11 +768,12 @@ class Manager:
             if new["settings"]["tun"]["enabled"]:
                 tun.preflight(new["settings"]["tun"], self.engine.running())
                 name, sub = self.subscription(new)
+                overrides = self._overrides_for(sub["cache_key"])
                 self.engine.validate(
                     sub["content"],
                     new["settings"],
                     sub["cache_key"],
-                    overrides=self._overrides_for(sub["cache_key"]),
+                    **({"overrides": overrides} if overrides else {}),
                 )
             elif not self.engine.running():
                 # A crashed TUN core can leave policy rules behind. Do not hide
@@ -884,7 +886,11 @@ class Manager:
         update_proxy = normalize_proxy_url(update_proxy)
         stop_event = threading.Event()
         started_web = False
-        log = on_log or (lambda msg: sys.stderr.write(msg + "\n"))
+        def default_log(msg):
+            sys.stderr.write(msg + "\n")
+            sys.stderr.flush()
+
+        log = on_log or default_log
 
         def handle_signal(signum, frame):
             stop_event.set()

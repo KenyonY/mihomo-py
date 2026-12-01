@@ -145,16 +145,11 @@ def test_real_core_run_exits_nonzero_when_core_dies(real_core, command, source):
         text=True,
     )
     try:
-        deadline = time.monotonic() + 15
-        pid = None
-        while time.monotonic() < deadline and proc.poll() is None:
-            status = real_core.status()
-            if status["healthy"]:
-                pid = status["pid"]
-                break
-            time.sleep(0.1)
-        assert pid is not None
-        os.kill(pid, signal.SIGKILL)
+        ready_line = proc.stderr.readline()
+        assert "mihomo-py core running" in ready_line, ready_line
+        status = real_core.status()
+        assert status["healthy"] and status["pid"] is not None
+        os.kill(status["pid"], signal.SIGKILL)
         _, stderr = proc.communicate(timeout=15)
         assert proc.returncode == 1
         assert "exited unexpectedly" in stderr
