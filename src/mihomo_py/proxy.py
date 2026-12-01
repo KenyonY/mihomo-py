@@ -3,8 +3,12 @@
 import os
 import shlex
 import subprocess
+import time
+import urllib.error
 import urllib.parse
+import urllib.request
 
+from .config import normalize_source
 from .errors import AppError
 from .store import proxy_address
 
@@ -91,3 +95,54 @@ def run(manager, command, no_proxy=None):
                 child.wait()
         return 130
     return code if code >= 0 else 128 - code
+
+
+def check(manager, url="https://www.gstatic.com/generate_204", timeout=5.0):
+    url = normalize_source(url)
+    if not url.startswith(("http://", "https://")):
+        raise AppError("invalid_url", "探测地址必须是 HTTP(S) URL。", 2)
+    record = manager.engine.running()
+    if not record or not manager.engine.healthy(record):
+        raise AppError("core_stopped", "内核未运行或不健康。", 3, "先运行 core start。")
+    settings = record["settings"]
+    host, port = proxy_address(settings), settings["proxy_port"]
+    target_proxy = proxy_url(settings, "http")
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({"http": target_proxy, "https": target_proxy}),
+        urllib.request.HTTPSHandler(),
+    )
+    request = urllib.request.Request(url, headers={"User-Agent": "mihomo-py/check"})
+    started = time.monotonic()
+    try:
+        with opener.open(request, timeout=timeout) as response:
+            status = response.status
+            elapsed = round((time.monotonic() - started) * 1000)
+            return {
+                "ok": 200 <= status < 400,
+                "url": url,
+                "proxy": f"{host}:{port}",
+                "status": status,
+                "latency_ms": elapsed,
+            }
+    except urllib.error.HTTPError as exc:
+        status = exc.code
+        exc.close()
+        elapsed = round((time.monotonic() - started) * 1000)
+        return {
+            "ok": False,
+            "url": url,
+            "proxy": f"{host}:{port}",
+            "status": status,
+            "latency_ms": elapsed,
+            "error": f"HTTP {status}",
+        }
+    except (OSError, urllib.error.URLError, TimeoutError) as exc:
+        elapsed = round((time.monotonic() - started) * 1000)
+        return {
+            "ok": False,
+            "url": url,
+            "proxy": f"{host}:{port}",
+            "status": None,
+            "latency_ms": elapsed,
+            "error": type(exc).__name__,
+        }

@@ -170,7 +170,7 @@ def test_failed_start_restores_real_previous_process(real_core, source, monkeypa
 
     monkeypatch.setattr(real_core.engine, "launch", fail_once)
     with pytest.raises(AppError, match="Injected"):
-        real_core.configure({"mode": "direct"})
+        real_core.configure({"host": "0.0.0.0"})
     status = real_core.status()
     assert len(calls) == 2
     assert status["settings"] == before["settings"]

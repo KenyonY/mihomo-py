@@ -80,6 +80,18 @@ MESSAGES = {
     ),
     "select_node": ("切换节点", "Switch node"),
     "test_latency": ("测试延迟", "Test latency"),
+    "test_group": ("测试整组", "Test group"),
+    "sort_default": ("排序：默认", "Sort: Default"),
+    "sort_delay": ("排序：延迟", "Sort: Latency"),
+    "mode_switched": ("模式已切换为 {mode}。", "Routing mode switched to {mode}."),
+    "group_delay_result": (
+        "{group}：可用 {reachable}/{tested}",
+        "{group}: {reachable}/{tested} reachable",
+    ),
+    "conn_tooltip": (
+        "活跃连接：{count} · 上传 {up} / 下载 {down}",
+        "Active connections: {count} · Up {up} / Down {down}",
+    ),
     "target": ("目标", "Target"),
     "latency_url": ("延迟测试 URL", "Latency test URL"),
     "log_hint": ("最近 200 行 · 跟随中", "Latest 200 lines · following"),

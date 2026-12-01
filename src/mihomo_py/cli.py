@@ -166,13 +166,48 @@ def node_use(ctx, name, group, dry_run):
 
 
 @node.command("test")
-@click.argument("name")
+@click.argument("name", required=False)
+@click.option("--group", help="并发测试整个代理组的所有节点。")
 @click.option("--url", default=DEFAULT_TEST_URL, show_default=True)
 @click.option("--timeout-ms", type=click.IntRange(1, 30000), default=5000, show_default=True)
+@click.option(
+    "--sort",
+    "sort_by",
+    type=click.Choice(["default", "delay"]),
+    default="default",
+    show_default=True,
+    help="整组测速排序方式（delay 按延迟升序，超时置底）。",
+)
 @click.option("--dry-run", is_flag=True, help="仅输出测速计划，不发送测试请求。")
 @click.pass_context
-def node_test(ctx, name, url, timeout_ms, dry_run):
-    """测量一个节点到指定 URL 的延迟，不是带宽测速。"""
+def node_test(ctx, name, group, url, timeout_ms, sort_by, dry_run):
+    """测量单个节点或整组节点到指定 URL 的 HTTP 延迟。"""
+    if bool(name) == bool(group):
+        raise click.UsageError("请提供节点 NAME 或 --group GROUP（二选一）。")
+    if group:
+        def run_group():
+            result = Controller(ctx.obj["manager"].engine).test_group(group, url, timeout_ms)
+            items = [
+                {"name": node_name, "delay_ms": delay}
+                for node_name, delay in result["results"].items()
+            ]
+            if sort_by == "delay":
+                items.sort(key=lambda item: (item["delay_ms"] is None, item["delay_ms"] or 0))
+            return {
+                "group": result["group"],
+                "tested": result["tested"],
+                "reachable": result["reachable"],
+                "nodes": items,
+            }
+
+        mutate(
+            ctx,
+            "node.test_group",
+            {"group": group, "timeout_ms": timeout_ms, "sort": sort_by},
+            dry_run,
+            run_group,
+        )
+        return
     mutate(
         ctx,
         "node.test",
@@ -526,6 +561,18 @@ def proxy_run(ctx, command, no_proxy):
     ctx.exit(shell_proxy.run(ctx.obj["manager"], command, no_proxy))
 
 
+@proxy.command("check")
+@click.option("--url", default=DEFAULT_TEST_URL, show_default=True, help="探测目标 HTTP(S) URL。")
+@click.option("--timeout", type=click.FloatRange(0.5, 30.0), default=5.0, show_default=True)
+@click.pass_context
+def proxy_check(ctx, url, timeout):
+    """经当前运行代理测试目标地址连通性与往返延迟。"""
+    result = shell_proxy.check(ctx.obj["manager"], url=url, timeout=timeout)
+    emit(result, ctx.obj["format"])
+    if not result["ok"]:
+        ctx.exit(1)
+
+
 @cli.group()
 def tun():
     """显式管理 Linux 本机 TUN；可能影响 SSH 和网络连接。"""
@@ -666,6 +713,15 @@ def core_stop(ctx, dry_run):
 def core_status(ctx):
     """查看进程身份、健康状态、当前订阅和端口。"""
     emit(ctx.obj["manager"].status(), ctx.obj["format"])
+
+
+@core.command("connections")
+@click.option("--limit", type=click.IntRange(1, 500), default=20, show_default=True)
+@click.pass_context
+def core_connections(ctx, limit):
+    """查看当前活跃连接、命中规则与累计上下行流量。"""
+    data = Controller(ctx.obj["manager"].engine).connections(limit=limit)
+    emit(data, ctx.obj["format"])
 
 
 @core.command("logs")

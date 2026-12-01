@@ -480,7 +480,12 @@ class MihomoApp(App):
     SUB_TITLE = "Server proxy manager"
     ENABLE_COMMAND_PALETTE = False
     READ_ONLY_BUTTONS = {
-        "sub-details", "detail-close", "source-copy", "log-follow", "error-details",
+        "sub-details",
+        "detail-close",
+        "source-copy",
+        "log-follow",
+        "error-details",
+        "sort-nodes",
     }
     BINDINGS = [
         Binding("q", "quit", "退出"),
@@ -494,6 +499,9 @@ class MihomoApp(App):
         Binding("slash", "search", "搜索", show=False),
         Binding("escape", "clear_search", "清空搜索", show=False),
         Binding("i", "details", "详情", show=False),
+        Binding("m", "cycle_mode", "切换模式", show=False),
+        Binding("t", "test_group", "测速整组", show=False),
+        Binding("s", "toggle_sort", "按延迟排序", show=False),
         Binding("question_mark", "help", "帮助"),
         Binding("f8", "error_details", "错误详情", show=False),
     ]
@@ -537,6 +545,8 @@ class MihomoApp(App):
         self.next_focus = None
         self.delay_results = {}
         self.testing_node = None
+        self.testing_group = None
+        self.sort_by_delay = False
         self.delay_errors = {}
         self.log_following = True
         self.rendered_logs = ""
@@ -647,6 +657,8 @@ class MihomoApp(App):
                 with Horizontal(classes="buttons"):
                     yield Button(self.t("select_node"), id="select-node", variant="primary")
                     yield Button(self.t("test_latency"), id="test-node")
+                    yield Button(self.t("test_group"), id="test-group")
+                    yield Button(self.t("sort_default"), id="sort-nodes")
                 with Horizontal(id="test-tools"):
                     yield Static(self.t("target"), id="test-label")
                     yield Input(
@@ -690,7 +702,9 @@ class MihomoApp(App):
         self.push_screen(dialog, closed)
 
     def check_action(self, action, parameters):
-        if action in {"page", "search", "details", "help"}:
+        if action in {
+            "page", "search", "details", "help", "cycle_mode", "test_group", "toggle_sort",
+        }:
             editing = self.focused and any(
                 isinstance(widget, Input) or (isinstance(widget, Select) and widget.expanded)
                 for widget in self.focused.ancestors_with_self
@@ -845,10 +859,15 @@ class MihomoApp(App):
         status = self.manager.status()
         subs = self.manager.list_subs()
         record = self.manager.engine.running()
-        proxies, api_error = {}, None
+        proxies, api_error, conn_summary = {}, None, None
         if record:
             try:
-                proxies = Controller(self.manager.engine, instance_id(record)).proxies()
+                controller = Controller(self.manager.engine, instance_id(record))
+                proxies = controller.proxies()
+                try:
+                    conn_summary = controller.connections(limit=0)
+                except AppError:
+                    conn_summary = None
             except AppError as error:
                 api_error = error
         log_path = self.manager.engine.log_path
@@ -870,6 +889,7 @@ class MihomoApp(App):
             "proxies": proxies,
             "instance": instance_id(record),
             "api_error": api_error,
+            "connections": conn_summary,
             "logs": logs,
         }
 
@@ -931,7 +951,18 @@ class MihomoApp(App):
         address = f"{settings['host']}:{settings['proxy_port']}"
         self.query_one("#proxy-value", Static).update(address)
         self.query_one("#proxy-value").tooltip = address
-        self.query_one("#mode-value", Static).update(settings["mode"].upper())
+        mode_widget = self.query_one("#mode-value", Static)
+        mode_widget.update(settings["mode"].upper())
+        conn = snapshot.get("connections")
+        if conn:
+            mode_widget.tooltip = self.t(
+                "conn_tooltip",
+                count=conn["active_count"],
+                up=format_bytes(conn["upload_total"]),
+                down=format_bytes(conn["download_total"]),
+            )
+        else:
+            mode_widget.tooltip = None
         self.query_one("#subs").display = bool(snapshot["subs"])
         self.query_one("#sub-empty").display = not snapshot["subs"]
         self.query_one("#subs", StableTable).set_records(
@@ -989,7 +1020,9 @@ class MihomoApp(App):
 
     def node_delay(self, node):
         name = node["name"]
-        if name == self.testing_node:
+        if name == self.testing_node or (
+            self.testing_group is not None and self.testing_group == self.group_name
+        ):
             return self.t("testing")
         if name in self.delay_errors:
             return self.t("failed")
@@ -1027,6 +1060,15 @@ class MihomoApp(App):
             group = proxies[self.group_name]
             search = self.query_one("#filter", Input).value.casefold()
             nodes = Controller.members(proxies, self.group_name)
+            if self.sort_by_delay:
+                def delay_rank(item):
+                    name = item["name"]
+                    if name in self.delay_errors:
+                        return (2, 0)
+                    value = self.delay_results.get(name, item["delay_ms"])
+                    return (0, value) if value is not None else (1, 0)
+
+                nodes = sorted(nodes, key=delay_rank)
             for node in nodes:
                 if search not in node["name"].casefold():
                     continue
@@ -1126,7 +1168,9 @@ class MihomoApp(App):
             )
             selectable = self.snapshot["proxies"].get(self.group_name, {}).get("type") == "Selector"
             disabled["select-node"] = not self.node_names or not selectable
-            disabled["test-node"] = not self.node_names
+            disabled["test-node"] = not self.node_names or bool(self.testing_group)
+            disabled["test-group"] = not self.group_name or bool(self.testing_group)
+            disabled["sort-nodes"] = not self.node_names
         for button in chain.from_iterable(screen.query(Button) for screen in self.screen_stack):
             unavailable = disabled.get(button.id, False)
             if button.id in ("error-details", "form-details"):
@@ -1313,6 +1357,8 @@ class MihomoApp(App):
             "#remove": "remove",
             "#select-node": "select_node",
             "#test-node": "test_latency",
+            "#test-group": "test_group",
+            "#sort-nodes": "sort_delay" if self.sort_by_delay else "sort_default",
             "#error-details": "error_details",
             "#test-label": "target",
         }.items():
@@ -1544,6 +1590,10 @@ class MihomoApp(App):
                 self.operate(self.t("web_start"), self.manager.start_web, locked=False)
         elif button == "select-node":
             self.select_node()
+        elif button == "test-group":
+            self.action_test_group()
+        elif button == "sort-nodes":
+            self.action_toggle_sort()
         elif button == "test-node" and self.current_node():
             node = self.current_node()
             self.testing_node = node
@@ -1555,6 +1605,85 @@ class MihomoApp(App):
                 self.t("test_latency"),
                 lambda: Controller(self.manager.engine, expected).test(node, url),
             )
+
+    def action_toggle_sort(self):
+        if self.query_one(TabbedContent).active != "nodes" or not self.node_names:
+            return
+        self.sort_by_delay = not self.sort_by_delay
+        self.query_one("#sort-nodes", Button).label = self.t(
+            "sort_delay" if self.sort_by_delay else "sort_default"
+        )
+        self.update_nodes()
+
+    def action_cycle_mode(self):
+        if self.busy or not self.snapshot or isinstance(self.screen, ModalScreen):
+            return
+        order = ("rule", "global", "direct")
+        current = self.snapshot["status"]["settings"]["mode"]
+        next_mode = order[(order.index(current) + 1) % len(order)] if current in order else "rule"
+        self.operate(
+            self.t("mode"),
+            lambda: self.manager.configure({"mode": next_mode}),
+            success=self.t("mode_switched", mode=next_mode.upper()),
+        )
+
+    def action_test_group(self):
+        if (
+            self.query_one(TabbedContent).active != "nodes"
+            or not self.snapshot
+            or not self.group_name
+            or self.testing_group
+            or self.busy
+        ):
+            return
+        group = self.group_name
+        url = self.query_one("#test-url", Input).value
+        expected = self.snapshot["instance"]
+        self.testing_group = group
+        for node in Controller.members(self.snapshot["proxies"], group):
+            self.delay_errors.pop(node["name"], None)
+        self.query_one("#message").set_classes("progress")
+        self.query_one("#message", Static).update(f"{self.t('test_group')}…")
+        self.update_nodes()
+        self.update_buttons()
+        self.run_worker(
+            self._run_group_test(group, url, expected),
+            group="node-test",
+            exclusive=True,
+        )
+
+    async def _run_group_test(self, group, url, expected):
+        try:
+            result = await asyncio.to_thread(
+                lambda: Controller(self.manager.engine, expected).test_group(group, url)
+            )
+            for node_name, delay in result["results"].items():
+                if delay is not None:
+                    self.delay_results[node_name] = delay
+                    self.delay_errors.pop(node_name, None)
+                else:
+                    self.delay_results.pop(node_name, None)
+                    self.delay_errors[node_name] = AppError(
+                        "delay_timeout", "节点测速超时或不可达。"
+                    )
+            if self.is_running:
+                self.query_one("#message").set_classes("success")
+                self.query_one("#message", Static).update(
+                    self.t(
+                        "group_delay_result",
+                        group=group,
+                        reachable=result["reachable"],
+                        tested=result["tested"],
+                    )
+                )
+        except Exception as error:
+            if self.is_running:
+                self.show_error(error, operation=self.t("test_group"))
+        finally:
+            self.testing_group = None
+            if self.is_running:
+                self.update_nodes()
+                self.update_buttons()
 
     def subscription_summary(self, sub):
         lines = [

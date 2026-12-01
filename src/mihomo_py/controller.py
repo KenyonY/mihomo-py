@@ -156,3 +156,84 @@ class Controller:
         if type(delay) is not int or delay < 0:
             raise AppError("invalid_response", "内核未返回有效的延迟结果。")
         return {"name": name, "delay_ms": delay}
+
+    def test_group(self, group, url=DEFAULT_TEST_URL, timeout_ms=5000):
+        url = normalize_source(url)
+        if not url.startswith(("http://", "https://")):
+            raise AppError("invalid_url", "测速地址必须是 HTTP(S) URL。", 2)
+        if not 1 <= timeout_ms <= 30000:
+            raise AppError("invalid_timeout", "测速超时须在 1–30000 毫秒内。", 2)
+        proxies = self.proxies()
+        members = self.members(proxies, group)
+        query = urllib.parse.urlencode({"url": url, "timeout": timeout_ms})
+        try:
+            raw = self.request(
+                f"/group/{urllib.parse.quote(group, safe='')}/delay?{query}",
+                timeout=timeout_ms / 1000 + 5,
+            )
+        except AppError as exc:
+            # mihomo returns HTTP 504 when every node in the group times out.
+            if exc.kind == "api_error" and "504" in str(exc):
+                raw = {}
+            else:
+                raise
+        if not isinstance(raw, dict):
+            raise AppError("invalid_response", "内核未返回有效的整组延迟结果。")
+        results = {}
+        for item in members:
+            name = item["name"]
+            delay = raw.get(name)
+            results[name] = delay if type(delay) is int and delay > 0 else None
+        return {
+            "group": group,
+            "tested": len(members),
+            "reachable": sum(1 for value in results.values() if value is not None),
+            "results": results,
+        }
+
+    def set_mode(self, mode):
+        if mode not in ("rule", "global", "direct"):
+            raise AppError("invalid_settings", "路由模式须为 rule、global 或 direct。", 2)
+        self.request("/configs", method="PATCH", body={"mode": mode})
+        current = self.request("/configs")
+        actual = current.get("mode") if isinstance(current, dict) else None
+        if isinstance(actual, str) and actual.lower() != mode:
+            raise AppError("mode_switch_failed", "内核未确认模式热切换。")
+        return {"mode": mode}
+
+    def connections(self, *, limit=50):
+        raw = self.request("/connections")
+        if not isinstance(raw, dict):
+            raise AppError("invalid_response", "内核未返回有效的连接数据。")
+        items = raw.get("connections") or []
+        if not isinstance(items, list):
+            items = []
+        summarized = []
+        for entry in items[:limit]:
+            if not isinstance(entry, dict):
+                continue
+            meta = entry.get("metadata") if isinstance(entry.get("metadata"), dict) else {}
+            host = meta.get("host") or meta.get("destinationIP") or ""
+            port = meta.get("destinationPort") or ""
+            target = f"{host}:{port}" if host and port else host
+            rule = entry.get("rule") or ""
+            rule_payload = entry.get("rulePayload") or ""
+            rule_text = f"{rule}({rule_payload})" if rule and rule_payload else rule
+            chains = entry.get("chains") if isinstance(entry.get("chains"), list) else []
+            summarized.append(
+                {
+                    "id": str(entry.get("id", "")),
+                    "target": target,
+                    "network": str(meta.get("network", "")),
+                    "rule": rule_text,
+                    "chains": " → ".join(str(part) for part in reversed(chains)),
+                    "upload": int(entry.get("upload", 0) or 0),
+                    "download": int(entry.get("download", 0) or 0),
+                }
+            )
+        return {
+            "active_count": len(items),
+            "upload_total": int(raw.get("uploadTotal", 0) or 0),
+            "download_total": int(raw.get("downloadTotal", 0) or 0),
+            "connections": summarized,
+        }

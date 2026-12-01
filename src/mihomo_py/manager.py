@@ -27,6 +27,7 @@ from .config import (
     parse,
     source_label,
 )
+from .controller import Controller
 from .engine import Engine, fingerprint, process_identity, reap_process, rotate_log
 from .errors import AppError, Message
 from .geodata import snapshot_geodata
@@ -769,8 +770,67 @@ class Manager:
                 self.engine.stop()
         if not valid_settings(new["settings"]):
             raise AppError("invalid_settings", "本机设置无效。", 2, "检查 config show 和命令参数。")
+        if self._try_hot_mode_switch(old, new):
+            return new["settings"]
         self.commit(new)
         return new["settings"]
+
+    def _try_hot_mode_switch(self, old, new):
+        """Hot-switch routing mode via PATCH /configs when nothing else changed."""
+        if old["settings"] == new["settings"]:
+            return False
+        changed_keys = {
+            key for key in new["settings"] if old["settings"].get(key) != new["settings"].get(key)
+        }
+        if changed_keys != {"mode"}:
+            return False
+        running = self.engine.running()
+        if not running or running["subscription"] != new["selected"]:
+            return False
+        if not self.engine.healthy(running):
+            return False
+        _, sub = self.subscription(new, new["selected"])
+        overrides = self._overrides_for(sub["cache_key"])
+        expected_old = fingerprint(sub["content"], running["settings"], overrides)
+        if running["fingerprint"] != expected_old:
+            return False
+        running_changed = {
+            key
+            for key in new["settings"]
+            if running["settings"].get(key) != new["settings"].get(key)
+        }
+        if running_changed != {"mode"}:
+            return False
+        new_mode = new["settings"]["mode"]
+        previous_mode = running["settings"]["mode"]
+        previous_runtime = self.engine.runtime_path.read_text()
+        previous_record = json.dumps(running)
+        controller = Controller(self.engine)
+        controller.set_mode(new_mode)
+        try:
+            updated_record = copy.deepcopy(running)
+            updated_record["settings"] = copy.deepcopy(new["settings"])
+            updated_record["fingerprint"] = fingerprint(sub["content"], new["settings"], overrides)
+            runtime_config = parse(previous_runtime)
+            runtime_config["mode"] = new_mode
+            atomic_write(
+                self.engine.runtime_path,
+                yaml.safe_dump(runtime_config, allow_unicode=True, sort_keys=False),
+            )
+            atomic_write(self.engine.record_path, json.dumps(updated_record))
+            self.store.save(new)
+        except BaseException:
+            try:
+                controller.set_mode(previous_mode)
+            except Exception:
+                pass
+            try:
+                atomic_write(self.engine.runtime_path, previous_runtime)
+                atomic_write(self.engine.record_path, previous_record)
+            except OSError:
+                pass
+            raise
+        return True
 
     def start(self, restart=False):
         state = self.store.read()
