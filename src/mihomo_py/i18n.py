@@ -328,6 +328,8 @@ BACKEND_MESSAGES = {
     "无法读写 GNOME 系统代理，请检查桌面会话。": "Cannot access GNOME proxy settings. Check your desktop session.",
     "桌面未接受代理设置，请检查权限。": "The desktop rejected the proxy settings. Check your permissions.",
     "系统代理需要 GNOME、KDE Plasma 或 macOS。": "System proxy requires GNOME, KDE Plasma or macOS.",
+    "KDE 代理包含表达式或本地化条目。": "KDE proxy settings contain an expression or a localized entry.",
+    "请先在 KDE 代理设置中将这些条目改为普通值。": "Use literal values for these entries in KDE proxy settings first.",
     "KDE 系统代理需要 kreadconfig 和 kwriteconfig。": "KDE system proxy requires kreadconfig and kwriteconfig.",
     "无法读写 KDE 系统代理，请检查桌面配置。": "Cannot access KDE proxy settings. Check the desktop configuration.",
     "无法通知 KDE 重新加载代理设置。": "Could not notify KDE to reload the proxy settings.",

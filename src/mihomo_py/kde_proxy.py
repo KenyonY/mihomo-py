@@ -71,29 +71,47 @@ class KdeProxy:
             ) from exc
 
     def value(self, key, filename=None):
-        # Distinguish a missing override from a deliberately empty proxy setting.
         absent = "__mihomo_py_unset__"
         value = self.command("kreadconfig", key, "--default", absent, filename=filename)
-        if value != absent:
-            return value
-        if filename is None:
-            # kreadconfig reports the caller's default for both a missing entry and
-            # a local [$d] entry that deliberately masks a system-wide default.
-            try:
-                lines = Path(self.service).read_bytes().splitlines()
-            except FileNotFoundError:
-                lines = ()
-            in_group = False
-            marker = (key + "[$d]").encode()
-            for line in lines:
-                if line.startswith(b"["):
-                    in_group = line == b"[Proxy Settings]"
-                elif in_group and line.partition(b"=")[0] == marker:
-                    return {"deleted": True}
-        return None
+        if value == absent:
+            second = self.command("kreadconfig", key, "--default", absent + "2", filename=filename)
+            if second != value:
+                return None
+        return value
 
     def read(self):
-        return {key: self.value(key) for (key,) in self.groups}
+        values = {key: self.value(key) for (key,) in self.groups}
+        # KConfig returns the expanded value of [$e] entries and the caller's
+        # default for [$d]. Retain the distinction from plain, editable values.
+        try:
+            lines = Path(self.service).read_bytes().splitlines()
+        except FileNotFoundError:
+            return values
+        in_group = False
+        for line in lines:
+            if line.startswith(b"["):
+                in_group = line == b"[Proxy Settings]"
+            elif in_group:
+                entry = line.partition(b"=")[0]
+                key, bracket, flags = entry.partition(b"[")
+                key = key.decode("utf-8", errors="replace")
+                if key in values and bracket:
+                    if flags == b"$d]":
+                        values[key] = {"deleted": True}
+                    elif flags != b"$i]":
+                        values[key] = {"custom_entry": True}
+        return values
+
+    def snapshot(self):
+        values = self.read()
+        if {"custom_entry": True} in values.values():
+            raise AppError(
+                "system_proxy_custom_entry",
+                "KDE 代理包含表达式或本地化条目。",
+                5,
+                "请先在 KDE 代理设置中将这些条目改为普通值。",
+            )
+        return values
 
     def uses_endpoint(self, host, port):
         # A relative KConfig name also resolves inherited desktop defaults.
@@ -136,7 +154,8 @@ class KdeProxy:
                 self.command("kwriteconfig", key, "--", value, filename="kioslaverc")
                 if self.value(key) is None and self.value(key, "kioslaverc") == value:
                     self.command("kwriteconfig", key, "--", value)
-            if self.value(key) != value:
+            actual = self.read()[key] if isinstance(value, dict) else self.value(key)
+            if actual != value:
                 raise AppError("system_proxy_failed", "桌面未接受代理设置，请检查权限。")
         bus = os.environ.get("DBUS_SESSION_BUS_ADDRESS")
         if not bus:

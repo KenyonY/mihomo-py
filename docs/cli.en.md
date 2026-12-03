@@ -205,7 +205,7 @@ mihomo-py system-proxy status
 mihomo-py system-proxy disable
 ```
 
-Supported desktops are GNOME (`gsettings`), KDE Plasma 5/6 (`kreadconfig5/6`, `kwriteconfig5/6`, and `dbus-send` to notify KIO on a session bus), and macOS. From a TTY or SSH session without a desktop environment variable, Linux queries the user's local graphical session with `loginctl`. The setting applies to the machine running the desktop.
+Supported desktops are GNOME (`gsettings`), KDE Plasma 5/6 (`kreadconfig5/6`, `kwriteconfig5/6`, and `dbus-send` to notify KIO on a session bus), and macOS. From a TTY or SSH session without a desktop environment variable, Linux queries the user's local graphical session with `loginctl`. The setting applies to the machine running the desktop. KConfig tools expand environment expressions on read. To preserve user-defined expressions and localized overrides, enable reports these entries before writing any changes.
 
 In `status`, `backend` identifies the inspected desktop. `enabled` indicates whether the manual HTTP/HTTPS proxy points to the reported instance `host` and `port`, or is `null` for an unsupported desktop. `owned` indicates that this instance holds a restoration record. `pending` indicates an incomplete write or restoration. While owned, status inspects the original desktop configuration or macOS network service. A stopped core uses its saved address for comparison.
 

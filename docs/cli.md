@@ -174,7 +174,7 @@ mihomo-py system-proxy status
 mihomo-py system-proxy disable
 ```
 
-支持 GNOME（`gsettings`）、KDE Plasma 5/6（`kreadconfig5/6`、`kwriteconfig5/6`，有会话总线时使用 `dbus-send` 通知 KIO）和 macOS。Linux 按桌面环境识别；从 TTY 或 SSH 运行时，若环境变量没有指定桌面，会通过 `loginctl` 查询当前用户的本地图形会话。KDE 设置只影响桌面所在的机器。
+支持 GNOME（`gsettings`）、KDE Plasma 5/6（`kreadconfig5/6`、`kwriteconfig5/6`，有会话总线时使用 `dbus-send` 通知 KIO）和 macOS。Linux 按桌面环境识别；从 TTY 或 SSH 运行时，若环境变量没有指定桌面，会通过 `loginctl` 查询当前用户的本地图形会话。KDE 设置只影响桌面所在的机器。KConfig 工具读取环境表达式时会展开变量；为保留原表达式及本地化覆盖，检测到这类用户代理条目时，开启命令会在写入之前提示并退出。
 
 `status` 的 `backend` 表示检查的桌面。`enabled` 表示桌面的手动 HTTP/HTTPS 代理指向返回的 `host`、`port`，桌面不受支持时为 `null`；`owned` 表示本实例有恢复记录，`pending` 表示上次写入或恢复尚未完成。接管期间检查最初接管的桌面配置或 macOS 网络服务。内核停止时地址取自保存的实例设置。
 

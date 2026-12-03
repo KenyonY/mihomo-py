@@ -54,7 +54,29 @@ def test_restore_explicitly_masked_defaults(plasma, tmp_path, defaults_removed):
         (tmp_path / "defaults/kioslaverc").unlink()
     owner.disable()
     assert plasma.value("httpProxy", "kioslaverc") is None
-    assert plasma.value("httpProxy") == {"deleted": True}
+    assert plasma.read()["httpProxy"] == {"deleted": True}
+
+
+def test_dynamic_proxy_values_are_preserved(plasma, tmp_path, monkeypatch):
+    file = tmp_path / "config/kioslaverc"
+    template = "[Proxy Settings]\nhttpsProxy[$e]=http://$OFFICE_PROXY_HOST 3128\n"
+    file.write_text(template)
+    monkeypatch.setenv("OFFICE_PROXY_HOST", "first.test")
+    owner = SystemProxy(tmp_path / "instance")
+    with pytest.raises(AppError, match="表达式"):
+        owner.enable({"host": "127.0.0.1", "proxy_port": 7897})
+    assert file.read_text() == template and not owner.owned()
+    monkeypatch.setenv("OFFICE_PROXY_HOST", "next.test")
+    assert plasma.value("httpsProxy", "kioslaverc") == "http://next.test 3128"
+
+
+def test_existing_environment_variable_named_like_default_marker(plasma, tmp_path):
+    before = {"httpProxy": "__mihomo_py_unset__", "ProxyType": "4"}
+    plasma.write(before)
+    owner = SystemProxy(tmp_path / "instance")
+    owner.enable({"host": "127.0.0.1", "proxy_port": 7897})
+    owner.disable()
+    assert all(plasma.value(key) == value for key, value in before.items())
 
 
 def test_immutable_settings_rollback(plasma, tmp_path):

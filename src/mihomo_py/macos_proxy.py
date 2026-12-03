@@ -58,6 +58,8 @@ class MacProxy:
             "ProxyAutoDiscoveryEnable": 0,
         }
 
+    snapshot = read
+
     def uses_endpoint(self, host, port):
         config = self.config()
         return (

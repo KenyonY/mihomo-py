@@ -53,6 +53,8 @@ class GnomeProxy:
     def read(self):
         return {key: self.command("get", key) for group in self.groups for key in group}
 
+    snapshot = read
+
     def uses_endpoint(self, host, port):
         values = self.read()
         return (
@@ -206,7 +208,7 @@ class SystemProxy:
                 self.apply(proxy, settings)
 
     def apply(self, proxy, settings):
-        before = proxy.read()
+        before = proxy.snapshot()
         endpoint = [proxy_address(settings), settings["proxy_port"]]
         target = proxy.target(*endpoint)
         record = {
