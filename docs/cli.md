@@ -70,6 +70,7 @@ zsh 使用 `read -rs 'SUB_URL?订阅 URL: '`。也可直接传入 URL：
 | `web serve / start / stop / status` | 前台或后台启停 Web 管理服务，查看运行状态 |
 | `web secret` | 查看 Web/API 登录密钥，内核停止时也可用 |
 | `service render / install / uninstall / status` | 预览并管理 Linux `systemd` / macOS `launchd` 开机自启服务 |
+| `system-proxy enable / disable / status` | 开启、恢复或查询桌面 HTTP/HTTPS 系统代理 |
 | `proxy env / run / check` | 输出 Shell 代理变量、单命令代理执行或探测出口连通性与延迟 |
 | `node list [--group GROUP]` | 列出代理组，或指定组的节点、选择和最近延迟 |
 | `node use NAME --group GROUP` | 按完整名称切换手动组节点，无需重启 |
@@ -163,6 +164,21 @@ python -m build --installer uv
 配置字段参考 [mihomo 全局配置](https://wiki.metacubex.one/config/general/)。
 
 更多文档见 [文档导航](README.md)。
+
+## 桌面系统代理
+
+```bash
+mihomo-py core start
+mihomo-py system-proxy enable
+mihomo-py system-proxy status
+mihomo-py system-proxy disable
+```
+
+支持 GNOME（`gsettings`）、KDE Plasma 5/6（`kreadconfig5/6`、`kwriteconfig5/6`，有会话总线时使用 `dbus-send` 通知 KIO）和 macOS。Linux 按桌面环境识别；从 TTY 或 SSH 运行时，若环境变量没有指定桌面，会通过 `loginctl` 查询当前用户的本地图形会话。KDE 设置只影响桌面所在的机器。
+
+`status` 的 `backend` 表示检查的桌面。`enabled` 表示桌面的手动 HTTP/HTTPS 代理指向返回的 `host`、`port`，桌面不受支持时为 `null`；`owned` 表示本实例有恢复记录，`pending` 表示上次写入或恢复尚未完成。接管期间检查最初接管的桌面配置或 macOS 网络服务。内核停止时地址取自保存的实例设置。
+
+启用需要健康的内核。即使在 TUI 开启，也可用 CLI 关闭；关闭或 `core stop` 会恢复接管前的设置，并保留后来手动替换的端点。两条开关命令支持 `--dry-run`（退出码 10）。自定义实例在子命令前加 `--data-dir`。
 
 ## Shell 代理与 TUN
 

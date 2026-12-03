@@ -1,0 +1,148 @@
+"""KDE Plasma proxy settings shared by KIO and desktop browsers."""
+
+import os
+import shutil
+import subprocess
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from .errors import AppError
+
+
+def tools_version():
+    for version in dict.fromkeys((os.environ.get("KDE_SESSION_VERSION"), "6", "5")):
+        if version in ("5", "6") and all(
+            shutil.which(f"{tool}{version}") for tool in ("kreadconfig", "kwriteconfig")
+        ):
+            return version
+    return None
+
+
+class KdeProxy:
+    name = "kde"
+    groups = (("httpProxy",), ("httpsProxy",), ("socksProxy",), ("ProxyType",))
+    mode_keys = {"ProxyType"}
+
+    def __init__(self, service=None):
+        self.version = tools_version()
+        if self.version is None:
+            raise AppError(
+                "system_proxy_unavailable", "KDE 系统代理需要 kreadconfig 和 kwriteconfig。"
+            )
+        home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+        if not home.is_absolute():
+            home = Path.home() / ".config"
+        self.service = service or str(home / "kioslaverc")
+
+    def target(self, host, port):
+        return {
+            "httpProxy": f"http://{host} {port}",
+            "httpsProxy": f"http://{host} {port}",
+            "socksProxy": f"socks://{host} {port}",
+            "ProxyType": "1",
+        }
+
+    def command(self, tool, key, *args, filename=None):
+        try:
+            return subprocess.run(
+                [
+                    tool + self.version,
+                    "--file",
+                    filename or self.service,
+                    "--group",
+                    "Proxy Settings",
+                    "--key",
+                    key,
+                    *args,
+                ],
+                env={**os.environ, "XDG_CONFIG_HOME": str(Path(self.service).parent)},
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=5,
+            ).stdout.removesuffix("\n")
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise AppError(
+                "system_proxy_unavailable", "无法读写 KDE 系统代理，请检查桌面配置。"
+            ) from exc
+
+    def value(self, key, filename=None):
+        # Distinguish a missing override from a deliberately empty proxy setting.
+        absent = "__mihomo_py_unset__"
+        value = self.command("kreadconfig", key, "--default", absent, filename=filename)
+        if value != absent:
+            return value
+        if filename is None:
+            # kreadconfig reports the caller's default for both a missing entry and
+            # a local [$d] entry that deliberately masks a system-wide default.
+            try:
+                lines = Path(self.service).read_bytes().splitlines()
+            except FileNotFoundError:
+                lines = ()
+            in_group = False
+            marker = (key + "[$d]").encode()
+            for line in lines:
+                if line.startswith(b"["):
+                    in_group = line == b"[Proxy Settings]"
+                elif in_group and line.partition(b"=")[0] == marker:
+                    return {"deleted": True}
+        return None
+
+    def read(self):
+        return {key: self.value(key) for (key,) in self.groups}
+
+    def uses_endpoint(self, host, port):
+        # A relative KConfig name also resolves inherited desktop defaults.
+        configured = {
+            key: self.value(key, "kioslaverc") for key in ("ProxyType", "httpProxy", "httpsProxy")
+        }
+        if configured["ProxyType"] != "1":
+            return False
+        for key in ("httpProxy", "httpsProxy"):
+            address = (configured[key] or "").replace(" ", ":")
+            try:
+                url = urlsplit(address if "://" in address else "http://" + address)
+                if (url.scheme, url.hostname, url.port or 80) != ("http", host, port):
+                    return False
+            except ValueError:
+                return False
+        return True
+
+    def write(self, changes):
+        for key, value in changes.items():
+            if value == {"deleted": True}:
+                self.command("kwriteconfig", key, "--delete", filename="kioslaverc")
+            elif value is None:
+                self.command("kwriteconfig", key, "--delete")
+            else:
+                # The cascaded write respects administrator-locked keys. KConfig may
+                # elide a value identical to an inherited default; keep a local override
+                # in that case so external edits and restoration can be tracked.
+                self.command("kwriteconfig", key, "--", value, filename="kioslaverc")
+                if self.value(key) is None and self.value(key, "kioslaverc") == value:
+                    self.command("kwriteconfig", key, "--", value)
+            if self.value(key) != value:
+                raise AppError("system_proxy_failed", "桌面未接受代理设置，请检查权限。")
+        bus = os.environ.get("DBUS_SESSION_BUS_ADDRESS")
+        if not bus:
+            socket = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / "bus"
+            if not socket.is_socket():
+                return
+            bus = f"unix:path={socket}"
+        try:
+            subprocess.run(
+                [
+                    "dbus-send",
+                    "--session",
+                    "--type=signal",
+                    "/KIO/Scheduler",
+                    "org.kde.KIO.Scheduler.reparseSlaveConfiguration",
+                    "string:",
+                ],
+                env={**os.environ, "DBUS_SESSION_BUS_ADDRESS": bus},
+                check=True,
+                capture_output=True,
+                timeout=5,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise AppError("system_proxy_failed", "无法通知 KDE 重新加载代理设置。") from exc

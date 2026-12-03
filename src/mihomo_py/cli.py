@@ -577,6 +577,36 @@ def proxy_check(ctx, url, timeout):
         ctx.exit(1)
 
 
+@cli.group("system-proxy")
+def system_proxy_group():
+    """管理本机 GNOME、KDE Plasma 或 macOS 桌面系统代理。"""
+
+
+@system_proxy_group.command("status")
+@click.pass_context
+def system_proxy_status(ctx):
+    """查看桌面代理是否指向本实例，以及本实例是否负责恢复。"""
+    emit(ctx.obj["manager"].system_proxy_status(), ctx.obj["format"])
+
+
+@system_proxy_group.command("enable")
+@click.option("--dry-run", is_flag=True, help="仅输出计划，退出码 10。")
+@click.pass_context
+def system_proxy_enable(ctx, dry_run):
+    """将桌面代理切换到当前运行的内核，保存原设置。"""
+    mutate(ctx, "system-proxy.enable", {"enabled": True}, dry_run,
+           lambda: ctx.obj["manager"].set_system_proxy(True))
+
+
+@system_proxy_group.command("disable")
+@click.option("--dry-run", is_flag=True, help="仅输出计划，退出码 10。")
+@click.pass_context
+def system_proxy_disable(ctx, dry_run):
+    """解除本实例接管，恢复开启之前的桌面代理。"""
+    mutate(ctx, "system-proxy.disable", {"enabled": False}, dry_run,
+           lambda: ctx.obj["manager"].set_system_proxy(False))
+
+
 @cli.group()
 def tun():
     """显式管理 Linux 本机 TUN；可能影响 SSH 和网络连接。"""

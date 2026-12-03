@@ -54,6 +54,20 @@ def test_owner_drift_and_unrelated_keys(desktop, tmp_path):
     assert not owner.owned()
 
 
+def test_legacy_gnome_owner_restores_after_desktop_change(desktop, tmp_path, monkeypatch):
+    owner = SystemProxy(tmp_path / "one")
+    settings = {"host": "127.0.0.1", "proxy_port": 17897}
+    before = desktop.read()
+    owner.enable(settings)
+    record = owner.record()
+    del record["backend"]
+    owner.save(record)
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "KDE")
+    assert owner.status(settings)["backend"] == "gnome"
+    owner.disable()
+    assert desktop.read() == before
+
+
 def test_partial_write_rollback_and_retry(desktop, tmp_path, monkeypatch):
     owner = SystemProxy(tmp_path / "instance")
     original = desktop.read()

@@ -8,11 +8,13 @@ import sys
 from contextlib import contextmanager
 from pathlib import Path
 
+from . import kde_proxy
 from .errors import AppError
 from .store import Store, atomic_write, proxy_address
 
 
 class GnomeProxy:
+    name = "gnome"
     service = None
     mode_keys = {"mode"}
     groups = (
@@ -51,6 +53,19 @@ class GnomeProxy:
     def read(self):
         return {key: self.command("get", key) for group in self.groups for key in group}
 
+    def uses_endpoint(self, host, port):
+        values = self.read()
+        return (
+            values["mode"] == "'manual'"
+            and values["http.host"] == repr(host)
+            and values["http.port"] == str(port)
+            and (
+                values["https.host"] == "''"
+                or values["https.port"] == "0"
+                or (values["https.host"] == repr(host) and values["https.port"] == str(port))
+            )
+        )
+
     def write(self, changes):
         for key, value in changes.items():
             self.command("set", key, value)
@@ -59,24 +74,80 @@ class GnomeProxy:
                 raise AppError("system_proxy_failed", "桌面未接受代理设置，请检查权限。")
 
 
-def supported():
-    desktop = os.environ.get("XDG_CURRENT_DESKTOP", "").lower().split(":")
-    return sys.platform == "darwin" or (
-        sys.platform == "linux" and "gnome" in desktop and bool(shutil.which("gsettings"))
-    )
+def login_desktop():
+    """Find this user's primary local graphical session when called from a TTY or SSH."""
+
+    def loginctl(*args):
+        return subprocess.run(
+            ["loginctl", *args],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=True,
+        ).stdout.strip()
+
+    try:
+        session = loginctl("show-user", str(os.getuid()), "-p", "Display", "--value")
+        if session:
+            fields = dict(
+                line.split("=", 1)
+                for line in loginctl(
+                    "show-session",
+                    session,
+                    "-p",
+                    "Desktop",
+                    "-p",
+                    "Type",
+                    "-p",
+                    "Remote",
+                    "-p",
+                    "User",
+                ).splitlines()
+            )
+            if (
+                fields.get("User") == str(os.getuid())
+                and fields.get("Remote") == "no"
+                and fields.get("Type") in ("wayland", "x11")
+            ):
+                return fields.get("Desktop", "")
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return ""
+
+
+def desktop_backend():
+    if sys.platform == "darwin":
+        return "macos"
+    if sys.platform == "linux":
+        desktop = os.environ.get("XDG_CURRENT_DESKTOP") or login_desktop()
+        for name in desktop.lower().split(":"):
+            if name in ("kde", "plasma"):
+                return "kde" if kde_proxy.tools_version() else None
+            if name == "gnome":
+                return "gnome" if shutil.which("gsettings") else None
+    return None
+
+
+def saved_backend(record):
+    # Releases before KDE support only wrote GNOME (no service) or macOS (service UUID).
+    return record.get("backend") or ("macos" if record["service"] else "gnome")
 
 
 @contextmanager
-def backend(instance, service=None, *, restoring=False):
-    if sys.platform == "darwin":
+def backend(instance, record=None, *, name=None, read_only=False):
+    name = saved_backend(record) if record else name or desktop_backend()
+    service = record["service"] if record else None
+    if name == "macos" and sys.platform == "darwin":
         from .macos_proxy import open_proxy
 
-        with open_proxy(service, instance) as proxy:
+        with open_proxy(service, instance, read_only=read_only) as proxy:
             yield proxy
-        return
-    if sys.platform != "linux" or (not restoring and not supported()):
-        raise AppError("system_proxy_unsupported", "系统代理支持 macOS 和 GNOME 桌面会话。", 2)
-    yield GnomeProxy()
+    elif name == "gnome" and sys.platform == "linux":
+        yield GnomeProxy()
+    elif name == "kde" and sys.platform == "linux":
+        yield kde_proxy.KdeProxy(service)
+    else:
+        raise AppError("system_proxy_unsupported", "系统代理需要 GNOME、KDE Plasma 或 macOS。", 2)
 
 
 class SystemProxy:
@@ -99,12 +170,37 @@ class SystemProxy:
     def save(self, record):
         atomic_write(self.path, json.dumps(record))
 
+    def status(self, settings):
+        record = self.record()
+        owned = bool(record and record["instance"] == self.instance)
+        name = saved_backend(record) if owned else desktop_backend()
+        host, port = proxy_address(settings), settings["proxy_port"]
+        enabled = None
+        if name:
+            with backend(self.instance, record if owned else None, name=name, read_only=True) as p:
+                enabled = bool(p and p.uses_endpoint(host, port))
+        return {
+            "backend": name,
+            "enabled": enabled,
+            "owned": owned,
+            "pending": bool(owned and record["pending"]),
+            "host": host,
+            "port": port,
+        }
+
     def enable(self, settings):
         with self.store.lock():
             record = self.record()
             if record:
                 if record["instance"] != self.instance:
                     raise AppError("system_proxy_busy", "请先在占用系统代理的实例中关闭开关。", 5)
+                if not record["pending"] and record["endpoint"] == [
+                    proxy_address(settings),
+                    settings["proxy_port"],
+                ]:
+                    with backend(self.instance, record, read_only=True) as proxy:
+                        if proxy and proxy.read() == record["target"]:
+                            return
                 raise AppError("system_proxy_owned", "请先关闭现有系统代理开关。", 5)
             with backend(self.instance) as proxy:
                 self.apply(proxy, settings)
@@ -115,6 +211,7 @@ class SystemProxy:
         target = proxy.target(*endpoint)
         record = {
             "instance": self.instance,
+            "backend": proxy.name,
             "service": proxy.service,
             "before": before,
             "target": target,
@@ -143,7 +240,7 @@ class SystemProxy:
                 not record["pending"]
             ):
                 return
-            with backend(self.instance, record["service"], restoring=True) as proxy:
+            with backend(self.instance, record) as proxy:
                 if proxy is None:  # The original macOS service was removed.
                     self.path.unlink()
                     return
@@ -186,7 +283,7 @@ class SystemProxy:
         with self.store.lock():
             record = self.record()
             if record and record["instance"] == self.instance:
-                with backend(self.instance, record["service"], restoring=True) as proxy:
+                with backend(self.instance, record) as proxy:
                     if proxy is None:
                         self.path.unlink()
                     else:

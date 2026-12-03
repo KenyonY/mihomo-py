@@ -8,6 +8,7 @@ from .errors import AppError
 
 
 class MacProxy:
+    name = "macos"
     mode_keys = {"ProxyAutoConfigEnable", "ProxyAutoDiscoveryEnable"}
     groups = (
         ("HTTPProxy", "HTTPPort", "HTTPEnable", "HTTPUser"),
@@ -57,6 +58,19 @@ class MacProxy:
             "ProxyAutoDiscoveryEnable": 0,
         }
 
+    def uses_endpoint(self, host, port):
+        config = self.config()
+        return (
+            not config.get("ProxyAutoConfigEnable")
+            and not config.get("ProxyAutoDiscoveryEnable")
+            and all(
+                config.get(f"{proto}Enable")
+                and config.get(f"{proto}Proxy") == host
+                and config.get(f"{proto}Port") == port
+                for proto in ("HTTP", "HTTPS")
+            )
+        )
+
     def write(self, changes):
         sc, prefs = self.sc, self.prefs
         changes = dict(changes)
@@ -84,8 +98,7 @@ class MacProxy:
 
 
 @contextmanager
-def open_proxy(service, instance):
-    import Security
+def open_proxy(service, instance, *, read_only=False):
     import SystemConfiguration as sc
 
     restoring = service is not None
@@ -98,6 +111,18 @@ def open_proxy(service, instance):
                 break
         if not service:
             raise AppError("system_proxy_unavailable", "macOS 未找到活动网络服务。")
+    token = hashlib.sha256(os.fsencode(f"{os.getuid()}:{instance}")).hexdigest()
+    if read_only:
+        prefs = sc.SCPreferencesCreate(None, "mihomo-py", None)
+        if prefs is None:
+            raise AppError("system_proxy_unavailable", "无法读取 macOS 网络设置。")
+        yield (
+            MacProxy(sc, prefs, service, token) if sc.SCNetworkServiceCopy(prefs, service) else None
+        )
+        return
+
+    import Security
+
     status, auth = Security.AuthorizationCreate(None, None, 0, None)
     if status:
         raise AppError("system_proxy_denied", "macOS 未授权修改系统代理。", 4)
@@ -107,7 +132,6 @@ def open_proxy(service, instance):
             raise AppError("system_proxy_denied", "无法锁定 macOS 网络设置，请检查授权并重试。", 4)
         try:
             # SCPreferences are machine-wide, including across login users.
-            token = hashlib.sha256(os.fsencode(f"{os.getuid()}:{instance}")).hexdigest()
             proxy = MacProxy(sc, prefs, service, token)
             if not proxy.can_manage(restoring):
                 yield None

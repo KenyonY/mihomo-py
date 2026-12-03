@@ -31,7 +31,7 @@ Requires **Python 3.11+** and either **Linux 5.3+ (x86_64 / aarch64, with pidfd)
 
 1. Click **Add**, or press `Ctrl+A`. Enter a name and a subscription URL or local YAML path.
 2. Single-click to browse a subscription; double-click or press `Enter` to use it.
-3. Click **Start**. Your HTTP/SOCKS proxy is ready at `127.0.0.1:7897` by default. On GNOME or macOS, choose **Settings → Enable system proxy** for browsers that follow system settings. [System proxy switch](docs/tui.en.md#system-proxy)
+3. Click **Start**. Your HTTP/SOCKS proxy is ready at `127.0.0.1:7897` by default. On GNOME, KDE Plasma or macOS, choose **Settings → Enable system proxy** for browsers that follow system settings. The CLI equivalent is `mihomo-py system-proxy enable`. [System proxy switch](docs/tui.en.md#system-proxy)
 
 Subscriptions must be complete Clash/mihomo YAML configurations. Base64 node lists and individual proxy links are not supported.
 

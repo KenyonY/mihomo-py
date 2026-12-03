@@ -56,6 +56,7 @@ The bundled core is used by default. PATH is searched only when you explicitly s
 | `sub update [NAME]` | Fetch the source again; defaults to the selected subscription |
 | `sub use NAME` | Select cached content; validate and restart if running, otherwise only save the selection |
 | `sub remove NAME --yes` | Delete the record and cached YAML; the running subscription cannot be deleted |
+| `system-proxy enable / disable / status` | Enable, restore, or inspect the desktop HTTP/HTTPS proxy |
 | `config show` | Show local settings |
 | `config set --proxy-port 17897 --controller-port 19090 --mode rule` | Change settings; restart if running |
 | `core start` | Start cached content in the background; leave a healthy existing instance running |
@@ -194,6 +195,21 @@ python -m build --installer uv
 Real core tests use the bundled binary or `MIHOMO_TEST_BINARY`. They use temporary directories, free ports, direct routes, and local HTTP targets; they do not read existing subscriptions or alter your proxy. TLS download regression tests require `openssl` to generate temporary certificates; running the client does not.
 
 [Offline packaging and release verification (Chinese)](packaging.md) · [Documentation index](README.md).
+
+## Desktop system proxy
+
+```bash
+mihomo-py core start
+mihomo-py system-proxy enable
+mihomo-py system-proxy status
+mihomo-py system-proxy disable
+```
+
+Supported desktops are GNOME (`gsettings`), KDE Plasma 5/6 (`kreadconfig5/6`, `kwriteconfig5/6`, and `dbus-send` to notify KIO on a session bus), and macOS. From a TTY or SSH session without a desktop environment variable, Linux queries the user's local graphical session with `loginctl`. The setting applies to the machine running the desktop.
+
+In `status`, `backend` identifies the inspected desktop. `enabled` indicates whether the manual HTTP/HTTPS proxy points to the reported instance `host` and `port`, or is `null` for an unsupported desktop. `owned` indicates that this instance holds a restoration record. `pending` indicates an incomplete write or restoration. While owned, status inspects the original desktop configuration or macOS network service. A stopped core uses its saved address for comparison.
+
+Enable requires a healthy core. CLI and TUI share ownership. Disable or `core stop` restores previous settings and preserves manually replaced endpoints. Both switch commands accept `--dry-run` (exit code 10). For a custom instance, pass `--data-dir` before the subcommand.
 
 ## Shell proxy and TUN
 

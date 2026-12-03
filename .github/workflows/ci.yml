@@ -27,6 +27,9 @@ jobs:
       - name: Lint
         run: ruff check .
 
+      - name: Install KDE proxy test tools
+        run: sudo apt-get install -y libkf5config-bin
+
       - name: Run unit and real-core integration tests
         env:
           LC_ALL: C.UTF-8

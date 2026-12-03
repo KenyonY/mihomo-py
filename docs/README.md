@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | Terminal UI / 终端界面 | [TUI guide](tui.en.md) | [TUI 指南](tui.md) |
 | CLI & scripting / 命令行与脚本 | [CLI reference](cli.en.md) | [命令行参考](cli.md) |
-| Desktop system proxy / 桌面系统代理 | [Desktop switch](tui.en.md#system-proxy) | [系统代理开关](tui.md#系统代理) |
+| Desktop system proxy / 桌面系统代理 | [TUI](tui.en.md#system-proxy) · [CLI](cli.en.md#desktop-system-proxy) | [TUI](tui.md#系统代理) · [CLI](cli.md#桌面系统代理) |
 | Shell proxy & TUN / Shell 代理与 TUN | [Usage and recovery](cli.en.md#shell-proxy-and-tun) | [使用与恢复](cli.md#shell-代理与-tun) |
 | Web setup / Web 配置 | [Web access](cli.en.md#web-access) | [订阅管理](subscriptions-web.md) · [节点面板](web.md) |
 

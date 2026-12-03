@@ -850,6 +850,11 @@ class Manager:
             raise
         return True
 
+    def system_proxy_status(self):
+        running = self.engine.running()
+        settings = running["settings"] if running else self.store.read()["settings"]
+        return self.system_proxy.status(settings)
+
     def set_system_proxy(self, enabled):
         if enabled:
             record = self.engine.running()
@@ -858,6 +863,7 @@ class Manager:
             self.system_proxy.enable(record["settings"])
         else:
             self.system_proxy.disable()
+        return {"owned": self.system_proxy.owned()}
 
     def stop(self):
         self.system_proxy.disable()

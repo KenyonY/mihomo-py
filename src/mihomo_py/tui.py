@@ -1188,7 +1188,7 @@ class MihomoApp(App):
                 unavailable = not has_error
             if button.id == "system-proxy":
                 owned = self.manager.system_proxy.owned()
-                available = system_proxy.supported()
+                available = self.desktop_proxy_available
                 ready = self.snapshot and self.snapshot["status"]["healthy"]
                 if owned:
                     key = "disable_system_proxy"
@@ -1553,6 +1553,7 @@ class MihomoApp(App):
             enable = not self.manager.system_proxy.owned()
             self.operate(self.t("system_proxy"), lambda: self.manager.set_system_proxy(enable))
         elif button == "settings" and self.snapshot:
+            self.desktop_proxy_available = system_proxy.desktop_backend() is not None
             settings = self.snapshot["status"]["settings"]
             tun_status = dict(self.snapshot["status"]["tun"])
             inspection = tun_status.get("inspection_error")
