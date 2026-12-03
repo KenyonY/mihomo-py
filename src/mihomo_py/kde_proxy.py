@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
+from uuid import uuid4
 
 from .errors import AppError
 
@@ -43,7 +44,7 @@ class KdeProxy:
             "ProxyType": "1",
         }
 
-    def command(self, tool, key, *args, filename=None, config_dirs=None):
+    def command(self, tool, key, *args, filename=None, config_dirs=None, group="Proxy Settings"):
         env = {**os.environ, "XDG_CONFIG_HOME": str(Path(self.service).parent)}
         if config_dirs is not None:
             env["XDG_CONFIG_DIRS"] = config_dirs
@@ -54,7 +55,7 @@ class KdeProxy:
                     "--file",
                     filename or self.service,
                     "--group",
-                    "Proxy Settings",
+                    group,
                     "--key",
                     key,
                     *args,
@@ -80,13 +81,25 @@ class KdeProxy:
         return value
 
     def read(self):
-        values = {key: self.value(key) for (key,) in self.groups}
-        # KConfig returns the expanded value of [$e] entries and the caller's
-        # default for [$d]. Retain the distinction from plain, editable values.
         try:
-            lines = Path(self.service).read_bytes().splitlines()
+            original = Path(self.service).read_bytes()
         except FileNotFoundError:
-            return values
+            return {key: None for (key,) in self.groups}
+        # KConfig itself normalizes escapes, spacing and group names. Use a private
+        # copy to inspect its canonical flags without rewriting the user's file.
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "kioslaverc"
+            config.write_bytes(original)
+            self.command(
+                "kwriteconfig",
+                "normalize",
+                "--",
+                "1",
+                filename=str(config),
+                group=f"mihomo-py-{uuid4().hex}",
+            )
+            values = {key: self.value(key, str(config)) for (key,) in self.groups}
+            lines = config.read_bytes().splitlines()
         in_group = False
         for line in lines:
             if line.startswith(b"["):
@@ -95,7 +108,7 @@ class KdeProxy:
                 entry = line.partition(b"=")[0]
                 key, bracket, flags = entry.partition(b"[")
                 key = key.decode("utf-8", errors="replace")
-                if key in values and bracket:
+                if key in values and bracket and values[key] != {"custom_entry": True}:
                     if flags == b"$d]":
                         values[key] = {"deleted": True}
                     elif flags != b"$i]":

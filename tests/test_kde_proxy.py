@@ -47,7 +47,7 @@ def test_inheritance_and_pinned_desktop(plasma, tmp_path, monkeypatch):
 @pytest.mark.parametrize("defaults_removed", [False, True])
 def test_restore_explicitly_masked_defaults(plasma, tmp_path, defaults_removed):
     (tmp_path / "defaults/kioslaverc").write_text("[Proxy Settings]\nhttpProxy=http://office 80\n")
-    (tmp_path / "config/kioslaverc").write_text("[Proxy Settings]\nhttpProxy[$d]\n")
+    (tmp_path / "config/kioslaverc").write_text(" [Proxy Settings]  \n  httpProxy[$d]  \n")
     owner = SystemProxy(tmp_path / "instance")
     owner.enable({"host": "127.0.0.1", "proxy_port": 7897})
     if defaults_removed:
@@ -57,9 +57,17 @@ def test_restore_explicitly_masked_defaults(plasma, tmp_path, defaults_removed):
     assert plasma.read()["httpProxy"] == {"deleted": True}
 
 
-def test_dynamic_proxy_values_are_preserved(plasma, tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("section", "entry"),
+    [
+        ("[Proxy Settings]", "httpsProxy[$e]"),
+        ("  [Proxy Settings]   ", "  httpsProxy[$e] "),
+        (r"[Proxy\sSettings]", r"httpsProx\x79[$e]"),
+    ],
+)
+def test_dynamic_proxy_values_are_preserved(plasma, tmp_path, monkeypatch, section, entry):
     file = tmp_path / "config/kioslaverc"
-    template = "[Proxy Settings]\nhttpsProxy[$e]=http://$OFFICE_PROXY_HOST 3128\n"
+    template = f"{section}\n{entry}=http://$OFFICE_PROXY_HOST 3128\n"
     file.write_text(template)
     monkeypatch.setenv("OFFICE_PROXY_HOST", "first.test")
     owner = SystemProxy(tmp_path / "instance")
