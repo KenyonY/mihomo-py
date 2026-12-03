@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import shutil
 import sys
 
@@ -199,6 +200,8 @@ def test_mac_ownership_across_login_users():
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="requires Apple's SystemConfiguration")
 def test_native_mac_proxy_in_private_preferences(tmp_path):
+    if os.geteuid() != 0:
+        pytest.skip("macOS requires root to lock private SCPreferences without interactive consent")
     import Security
     import SystemConfiguration as sc
 

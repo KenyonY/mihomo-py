@@ -60,3 +60,8 @@ jobs:
           LANG: C.UTF-8
           LANGUAGE: ""
         run: pytest tests/test_process_macos.py tests/test_system_proxy.py tests/test_cli.py tests/test_subscriptions.py tests/test_phase4_daemon_service.py -q
+
+      - name: Validate native system proxy changes in a private macOS preferences file
+        run: |
+          sudo -n "$(command -v python)" -m pytest -p no:cacheprovider -q \
+            tests/test_system_proxy.py::test_native_mac_proxy_in_private_preferences
