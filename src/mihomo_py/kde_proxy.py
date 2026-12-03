@@ -3,6 +3,7 @@
 import os
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -42,7 +43,10 @@ class KdeProxy:
             "ProxyType": "1",
         }
 
-    def command(self, tool, key, *args, filename=None):
+    def command(self, tool, key, *args, filename=None, config_dirs=None):
+        env = {**os.environ, "XDG_CONFIG_HOME": str(Path(self.service).parent)}
+        if config_dirs is not None:
+            env["XDG_CONFIG_DIRS"] = config_dirs
         try:
             return subprocess.run(
                 [
@@ -55,7 +59,7 @@ class KdeProxy:
                     key,
                     *args,
                 ],
-                env={**os.environ, "XDG_CONFIG_HOME": str(Path(self.service).parent)},
+                env=env,
                 check=True,
                 capture_output=True,
                 text=True,
@@ -111,7 +115,18 @@ class KdeProxy:
     def write(self, changes):
         for key, value in changes.items():
             if value == {"deleted": True}:
-                self.command("kwriteconfig", key, "--delete", filename="kioslaverc")
+                # KConfig emits [$d] only for a key with a lower-priority default.
+                # Keep an explicit mask even if the original system default disappeared.
+                with tempfile.TemporaryDirectory() as defaults:
+                    Path(defaults, "kioslaverc").write_text(f"[Proxy Settings]\n{key}=default\n")
+                    dirs = os.environ.get("XDG_CONFIG_DIRS") or "/etc/xdg"
+                    self.command(
+                        "kwriteconfig",
+                        key,
+                        "--delete",
+                        filename="kioslaverc",
+                        config_dirs=f"{dirs}:{defaults}",
+                    )
             elif value is None:
                 self.command("kwriteconfig", key, "--delete")
             else:

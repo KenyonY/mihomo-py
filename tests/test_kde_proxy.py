@@ -44,11 +44,14 @@ def test_inheritance_and_pinned_desktop(plasma, tmp_path, monkeypatch):
     assert not (tmp_path / "other/kioslaverc").exists()
 
 
-def test_restore_explicitly_masked_defaults(plasma, tmp_path):
+@pytest.mark.parametrize("defaults_removed", [False, True])
+def test_restore_explicitly_masked_defaults(plasma, tmp_path, defaults_removed):
     (tmp_path / "defaults/kioslaverc").write_text("[Proxy Settings]\nhttpProxy=http://office 80\n")
     (tmp_path / "config/kioslaverc").write_text("[Proxy Settings]\nhttpProxy[$d]\n")
     owner = SystemProxy(tmp_path / "instance")
     owner.enable({"host": "127.0.0.1", "proxy_port": 7897})
+    if defaults_removed:
+        (tmp_path / "defaults/kioslaverc").unlink()
     owner.disable()
     assert plasma.value("httpProxy", "kioslaverc") is None
     assert plasma.value("httpProxy") == {"deleted": True}
