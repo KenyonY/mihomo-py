@@ -9,6 +9,11 @@ import os
 from .errors import Message
 
 MESSAGES = {
+    "system_proxy": ("系统代理", "System proxy"),
+    "enable_system_proxy": ("开启系统代理", "Enable system proxy"),
+    "disable_system_proxy": ("关闭系统代理", "Disable system proxy"),
+    "system_proxy_start": ("系统代理 · 请先启动内核", "System proxy · start the core first"),
+    "system_proxy_unsupported": ("系统代理 · 需要 GNOME 或 macOS", "System proxy · requires GNOME or macOS"),
     "tun_enabled": ("TUN 本机流量接管", "TUN local traffic"),
     "tun_off": ("关闭", "Off"),
     "tun_on": ("启用", "On"),
@@ -320,6 +325,17 @@ MESSAGES = {
 }
 
 BACKEND_MESSAGES = {
+    "无法读写 GNOME 系统代理，请检查桌面会话。": "Cannot access GNOME proxy settings. Check your desktop session.",
+    "桌面未接受代理设置，请检查权限。": "The desktop rejected the proxy settings. Check your permissions.",
+    "系统代理支持 macOS 和 GNOME 桌面会话。": "System proxy requires macOS or a GNOME desktop session.",
+    "请先在占用系统代理的实例中关闭开关。": "Disable the system proxy in the instance that owns it first.",
+    "请先关闭现有系统代理开关。": "Disable the existing system proxy first.",
+    "macOS 未能保存网络服务的代理设置。": "macOS could not save the network service proxy settings.",
+    "macOS 未能应用网络服务的代理设置。": "macOS could not apply the network service proxy settings.",
+    "macOS 未找到活动网络服务。": "macOS could not find an active network service.",
+    "macOS 未授权修改系统代理。": "macOS denied access to system proxy settings.",
+    "无法锁定 macOS 网络设置，请检查授权并重试。": "Could not lock macOS network settings. Check authorization and retry.",
+    "macOS 网络服务不存在。": "The macOS network service no longer exists.",
     "直连失败，尝试通过当前运行代理拉取…": "Direct fetch failed; retrying via running proxy…",
     "内核未运行或不健康，无法经当前代理拉取订阅。": (
         "The core is not running or healthy; cannot fetch via the running proxy."

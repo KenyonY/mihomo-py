@@ -59,4 +59,4 @@ jobs:
           LC_ALL: C.UTF-8
           LANG: C.UTF-8
           LANGUAGE: ""
-        run: pytest tests/test_process_macos.py tests/test_cli.py tests/test_subscriptions.py tests/test_phase4_daemon_service.py -q
+        run: pytest tests/test_process_macos.py tests/test_system_proxy.py tests/test_cli.py tests/test_subscriptions.py tests/test_phase4_daemon_service.py -q

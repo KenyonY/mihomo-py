@@ -314,7 +314,7 @@ def create_app(manager, *, host=None, port=None, max_auth_failures=15, auth_wind
         return await call(request, lambda: manager.start(restart=True), mutate=True)
 
     async def stop(request):
-        return await call(request, lambda: {"stopped": manager.engine.stop()}, mutate=True)
+        return await call(request, lambda: {"stopped": manager.stop()}, mutate=True)
 
     async def get_settings(request):
         return await call(

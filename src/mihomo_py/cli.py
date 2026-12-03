@@ -790,7 +790,7 @@ def core_restart(ctx, dry_run):
 @click.pass_context
 def core_stop(ctx, dry_run):
     """停止本实例；不会按进程名终止其他 mihomo。"""
-    mutate(ctx, "core.stop", {}, dry_run, lambda: {"stopped": ctx.obj["manager"].engine.stop()})
+    mutate(ctx, "core.stop", {}, dry_run, lambda: {"stopped": ctx.obj["manager"].stop()})
 
 
 @core.command("status")

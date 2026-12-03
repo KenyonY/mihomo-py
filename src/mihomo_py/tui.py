@@ -25,7 +25,7 @@ from textual.widgets import (
     TabPane,
 )
 
-from . import clipboard
+from . import clipboard, system_proxy
 from .bundle import dashboard_root
 from .controller import DEFAULT_TEST_URL, Controller, instance_id
 from .errors import AppError
@@ -252,6 +252,7 @@ class Form(Dialog):
 
     def __init__(
         self, title, fields, submit, *, choices=None, notes="", footer_note="", verbatim_fields=(),
+        action_button=None,
     ):
         super().__init__()
         self.heading = title
@@ -261,6 +262,7 @@ class Form(Dialog):
         self.notes = notes
         self.footer_note = footer_note
         self.verbatim_fields = verbatim_fields
+        self.action_button = action_button
 
     def compose(self) -> ComposeResult:
         with Vertical(id="dialog"):
@@ -274,6 +276,8 @@ class Form(Dialog):
                 yield Button(self.app.t("confirm"), variant="primary", id="form-submit")
                 yield Button(self.app.t("cancel"), id="form-cancel")
                 yield Button(self.app.t("error_details"), id="form-details", disabled=True)
+                if self.action_button is not None:
+                    yield self.action_button
 
     def compose_fields(self):
         if self.notes:
@@ -292,6 +296,8 @@ class Form(Dialog):
 
     def on_mount(self):
         self.localize_bindings()
+        if self.action_button is not None:
+            self.app.update_buttons()
         fields = list(self.query(Input)) + list(self.query(Select))
         if fields:
             fields[0].focus()
@@ -1180,6 +1186,21 @@ class MihomoApp(App):
                     has_error = has_error and bool(form.query_one("#form-error", Static).content)
                 button.display = has_error
                 unavailable = not has_error
+            if button.id == "system-proxy":
+                owned = self.manager.system_proxy.owned()
+                available = system_proxy.supported()
+                ready = self.snapshot and self.snapshot["status"]["healthy"]
+                if owned:
+                    key = "disable_system_proxy"
+                elif not available:
+                    key = "system_proxy_unsupported"
+                elif not ready:
+                    key = "system_proxy_start"
+                else:
+                    key = "enable_system_proxy"
+                unavailable = not owned and not (available and ready)
+                button.label = self.t("system_proxy" if unavailable else key)
+                button.tooltip = self.t(key)
             if button.id == "form-submit":
                 form = next(p for p in button.ancestors if isinstance(p, Form))
                 unavailable = not form.can_submit()
@@ -1501,7 +1522,7 @@ class MihomoApp(App):
         elif button == "start":
             self.operate(self.t("start"), self.manager.start)
         elif button == "stop":
-            self.operate(self.t("stop"), self.manager.engine.stop)
+            self.operate(self.t("stop"), self.manager.stop)
         elif button == "restart":
             self.operate(self.t("restart"), lambda: self.manager.start(restart=True))
         elif button == "use":
@@ -1528,6 +1549,9 @@ class MihomoApp(App):
                     ),
                 )
             )
+        elif button == "system-proxy":
+            enable = not self.manager.system_proxy.owned()
+            self.operate(self.t("system_proxy"), lambda: self.manager.set_system_proxy(enable))
         elif button == "settings" and self.snapshot:
             settings = self.snapshot["status"]["settings"]
             tun_status = dict(self.snapshot["status"]["tun"])
@@ -1569,6 +1593,7 @@ class MihomoApp(App):
                         ),
                     ],
                     self.save_settings,
+                    action_button=Button(self.t("system_proxy"), id="system-proxy"),
                     notes=notes + "\n" + self.t("shell_usage"),
                     choices={
                         "tun-enabled": [(self.t("tun_off"), "false"),

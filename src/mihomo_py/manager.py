@@ -57,12 +57,14 @@ from .store import (
     valid_proxy_auth,
     valid_settings,
 )
+from .system_proxy import SystemProxy
 
 
 class Manager:
     def __init__(self, directory, binary=None, timeout=20):
         self.store = Store(directory)
         self.engine = Engine(self.store.root, binary, timeout)
+        self.system_proxy = SystemProxy(self.store.root)
 
     def subscription(self, state, name=None):
         if name is None:
@@ -516,6 +518,10 @@ class Manager:
                     cache_key=sub["cache_key"],
                     overrides=overrides,
                 )
+                if settings["proxy_port"] != running["settings"]["proxy_port"] or (
+                    settings["host"] != running["settings"]["host"]
+                ):
+                    self.system_proxy.follow(settings, rollback_endpoint=True)
             self.store.save(new)
         except BaseException:
             # Ctrl-C may arrive before or after the atomic rename commit point.
@@ -534,6 +540,7 @@ class Manager:
                         running["secret"],
                         data_directory=running["data_dir"],
                     )
+                self.system_proxy.follow(running["settings"])
             raise
 
     def set_secret(self, secret):
@@ -843,6 +850,19 @@ class Manager:
             raise
         return True
 
+    def set_system_proxy(self, enabled):
+        if enabled:
+            record = self.engine.running()
+            if not record or not self.engine.healthy(record):
+                raise AppError("core_stopped", "内核未运行或不健康。", 3, "先运行 core start。")
+            self.system_proxy.enable(record["settings"])
+        else:
+            self.system_proxy.disable()
+
+    def stop(self):
+        self.system_proxy.disable()
+        return self.engine.stop()
+
     def start(self, restart=False):
         state = self.store.read()
         name, sub = self.subscription(state)
@@ -861,6 +881,7 @@ class Manager:
                 and (not state["settings"]["tun"]["enabled"]
                      or tun.observation(running)["active"])
             ):
+                self.system_proxy.follow(state["settings"])
                 return self.status()
         self.engine.replace(
             sub["content"],
@@ -869,6 +890,7 @@ class Manager:
             cache_key=sub["cache_key"],
             overrides=overrides,
         )
+        self.system_proxy.follow(state["settings"])
         return self.status()
 
     def run_foreground(
@@ -964,7 +986,7 @@ class Manager:
             while True:
                 try:
                     with self.store.lock():
-                        self.engine.stop()
+                        self.stop()
                     break
                 except AppError as exc:
                     if exc.kind == "busy" and time.monotonic() < stop_deadline:

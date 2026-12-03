@@ -86,6 +86,12 @@ During background work you can still read lists, switch tabs, search, pause logs
 
 Inputs retain their normal editing shortcuts; typing in a field does not change tabs. Global tab shortcuts are inactive inside dialogs. `NO_COLOR` is supported; text and symbols also distinguish statuses.
 
+## System proxy
+
+Start the core, then choose **Settings → Enable system proxy**. Browsers that follow the system settings send HTTP and HTTPS requests to the running instance immediately. GNOME updates the current desktop user's preferences. macOS uses the primary network service at activation (such as Wi-Fi) and can request authorization. After changing network services, disable and re-enable the switch to use the new service.
+
+Closing the TUI leaves the core and system proxy running. **Disable system proxy** or `mihomo-py core stop` restores the previous settings and preserves manually edited proxy endpoints. Both work after a core crash. For a custom instance, use its original `--data-dir`.
+
 ## TUN and Shell proxy
 
 For TUN permissions, start with `mihomo-py --sudo` and enter your password at the sudo prompt. The original user and configuration directory are preserved.
