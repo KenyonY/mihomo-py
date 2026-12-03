@@ -19,6 +19,9 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Install desktop proxy test dependencies
+        run: sudo apt-get install -y gsettings-desktop-schemas libkf5config-bin
+
       - name: Test before build
         env:
           LC_ALL: C.UTF-8
