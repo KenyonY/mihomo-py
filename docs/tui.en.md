@@ -8,6 +8,8 @@ Opening the TUI does not start the core. Exiting leaves a running core in the ba
 
 ## Language
 
+Read the saved `language` with `mihomo-py config show`. Run `mihomo-py config set --language en` to use English the next time the TUI opens.
+
 On first launch, the TUI follows the system language for Chinese or English; an unknown locale falls back to Chinese. Use the **Language** button in the header to choose **Follow system**, **中文**, or **English**. The choice is stored in `state.json` under the current data directory and is used the next time the TUI opens. The follow-system option does not change the system locale.
 
 ## Subscriptions: add → use → start

@@ -1333,14 +1333,9 @@ class MihomoApp(App):
             form.field_error("language", self.t("fill_field"))
             return
 
-        def persist():
-            state = self.manager.store.read()
-            state["language"] = preference
-            self.manager.store.save(state)
-
         self.operate(
             self.t("language_save"),
-            persist,
+            lambda: self.manager.configure({}, language=preference),
             form,
             on_success=lambda: self.apply_language(preference),
         )

@@ -19,7 +19,9 @@ def test_discovery_and_read_only_commands(command, tmp_path):
     assert __version__ in command("--version").stdout
     assert json.loads(command("sub", "list").stdout) == []
     assert json.loads(command("core", "status").stdout)["running"] is False
-    assert json.loads(command("config", "show").stdout)["proxy_port"] == 7897
+    settings = json.loads(command("config", "show").stdout)
+    assert settings["proxy_port"] == 7897
+    assert settings["language"] == "auto"
     assert not (tmp_path / "home").exists()
 
 
@@ -34,6 +36,7 @@ def test_discovery_and_read_only_commands(command, tmp_path):
         ["sub", "add", "test", "https://example.com/token-secret", "--dry-run"],
         ["sub", "set", "test", "https://example.com/token-secret", "--dry-run"],
         ["config", "set", "--mode", "direct", "--dry-run"],
+        ["config", "set", "--language", "en", "--dry-run"],
         ["config", "set", "--host", "0.0.0.0", "--dry-run"],
         ["config", "set", "--controller-host", "0.0.0.0", "--dry-run"],
     ],
@@ -53,6 +56,7 @@ def test_dry_run_has_no_side_effect(command, tmp_path, args):
         (["core", "start"], "not_found", 3),
         (["core", "web"], "core_stopped", 3),
         (["config", "set"], "usage_error", 2),
+        (["config", "set", "--language", "unknown"], "usage_error", 2),
         (["config", "set", "--proxy-port", "0"], "usage_error", 2),
         (["config", "set", "--proxy-port", "9090"], "invalid_ports", 2),
         (["config", "set", "--host", "bad-host"], "usage_error", 2),
@@ -89,6 +93,14 @@ def test_host_settings_persist_and_old_state_defaults_to_loopback(command, tmp_p
     path.write_text(json.dumps(state))
     assert json.loads(command("config", "show").stdout)["host"] == "127.0.0.1"
     assert "host" not in json.loads(path.read_text())["settings"]
+
+
+def test_language_and_proxy_settings_are_saved_together(command):
+    result = command("config", "set", "--language", "zh", "--mode", "global")
+    assert json.loads(result.stdout)["language"] == "zh"
+    command("config", "set", "--language", "en", "--proxy-port", "9090", expected=2)
+    saved = json.loads(command("config", "show").stdout)
+    assert (saved["mode"], saved["language"]) == ("global", "zh")
 
 
 @pytest.mark.parametrize("payload", ['{"version": 99}', '[]', 'null'])

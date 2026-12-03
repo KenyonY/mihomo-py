@@ -1,5 +1,6 @@
 import asyncio
 import errno
+import json
 import locale
 import os
 import threading
@@ -59,7 +60,7 @@ async def test_english_translates_structured_backend_errors():
     )
 
 
-async def test_language_can_be_changed_from_header_and_persisted(tmp_path, monkeypatch):
+async def test_language_can_be_changed_from_header_and_persisted(tmp_path, monkeypatch, command):
     monkeypatch.setenv("LC_ALL", "en_US.UTF-8")
     manager = Manager(tmp_path / "home")
     app = MihomoApp(manager)
@@ -77,6 +78,9 @@ async def test_language_can_be_changed_from_header_and_persisted(tmp_path, monke
         assert manager.store.read()["language"] == "zh"
     # An explicit preference wins over a different system locale on the next launch.
     assert MihomoApp(manager).language == "zh"
+    assert json.loads(command("config", "show").stdout)["language"] == "zh"
+    command("config", "set", "--language", "en")
+    assert MihomoApp(manager).language == "en"
 
 
 async def test_language_cancel_auto_and_failed_save(tmp_path, monkeypatch):

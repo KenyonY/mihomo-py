@@ -15,8 +15,13 @@ def test_hot_mode_switch_preserves_pid_and_updates_runtime(real_core, command, s
     pid = started["pid"]
     assert started["settings"]["mode"] == "rule"
 
+    before = real_core.engine.runtime_path.read_bytes()
+    command("config", "set", "--language", "en")
+    assert real_core.engine.runtime_path.read_bytes() == before
+    assert json.loads(command("core", "status").stdout)["pid"] == pid
+
     for next_mode in ("global", "direct", "rule"):
-        command("config", "set", "--mode", next_mode)
+        command("config", "set", "--mode", next_mode, "--language", "zh")
         status = json.loads(command("core", "status").stdout)
         assert status["pid"] == pid
         assert status["healthy"] is True

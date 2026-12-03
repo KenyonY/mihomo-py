@@ -49,6 +49,7 @@ from .override import (
 )
 from .process import stop_process
 from .store import (
+    LANGUAGE_OPTIONS,
     Store,
     atomic_write,
     controller_address,
@@ -755,9 +756,17 @@ class Manager:
         if candidate not in in_use:
             shutil.rmtree(candidate, ignore_errors=True)
 
-    def configure(self, values):
+    def configure(self, values, *, language=None):
         old = self.store.read()
         new = copy.deepcopy(old)
+        if language is not None:
+            if language not in LANGUAGE_OPTIONS:
+                raise AppError("invalid_language", "TUI 语言须为 auto、zh 或 en。", 2)
+            new["language"] = language
+            if not values:
+                if language != old["language"]:
+                    self.store.save(new)
+                return new["settings"]
         new["settings"].update(values)
         for key in ("host", "controller_host"):
             if not valid_host(new["settings"][key]):

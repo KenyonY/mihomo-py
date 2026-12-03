@@ -14,7 +14,7 @@ from .controller import DEFAULT_TEST_URL, Controller
 from .engine import read_tail_lines
 from .errors import AppError
 from .manager import Manager
-from .store import redact_settings, valid_host, valid_proxy_auth
+from .store import LANGUAGE_OPTIONS, redact_settings, valid_host, valid_proxy_auth
 
 
 def emit(data, fmt):
@@ -456,13 +456,15 @@ def config():
 @click.option("--show-secrets", is_flag=True, help="显示明文代理认证等敏感设置。")
 @click.pass_context
 def config_show(ctx, show_secrets):
-    """查看代理监听地址、端口和路由模式。"""
+    """查看本机设置、TUN 状态和 TUI 语言偏好。"""
     manager = ctx.obj["manager"]
-    settings = manager.store.read()["settings"]
+    state = manager.store.read()
+    settings = state["settings"]
     if not show_secrets:
         settings = redact_settings(settings)
     emit(
-        {**settings, "tun_status": manager.tun_status()}, ctx.obj["format"]
+        {**settings, "language": state["language"], "tun_status": manager.tun_status(state)},
+        ctx.obj["format"],
     )
 
 
@@ -495,6 +497,7 @@ def read_proxy_auth(value):
 @click.option("--proxy-port", type=click.IntRange(1, 65535))
 @click.option("--controller-port", type=click.IntRange(1, 65535))
 @click.option("--mode", type=click.Choice(["rule", "global", "direct"]))
+@click.option("--language", type=click.Choice(LANGUAGE_OPTIONS), help="TUI 语言；auto 跟随系统。")
 @click.option("--no-proxy", help="NO_PROXY 绕过列表；空字符串清空。")
 @click.option(
     "--proxy-auth",
@@ -503,9 +506,10 @@ def read_proxy_auth(value):
 @click.option("--dry-run", is_flag=True)
 @click.pass_context
 def config_set(
-    ctx, host, controller_host, proxy_port, controller_port, mode, no_proxy, proxy_auth, dry_run
+    ctx, host, controller_host, proxy_port, controller_port, mode, language, no_proxy, proxy_auth,
+    dry_run,
 ):
-    """保存本机设置；内核运行时重启应用，失败则恢复旧配置。"""
+    """保存本机设置。单改语言不中断内核，运行时支持热切换路由模式。"""
     if proxy_auth is not None:
         proxy_auth = read_proxy_auth(proxy_auth)
     values = {
@@ -521,15 +525,20 @@ def config_set(
         }.items()
         if value is not None
     }
-    if not values:
+    if not values and language is None:
         raise click.UsageError("至少指定一项设置。")
-    target = {**values, **({"proxy_auth": "***"} if values.get("proxy_auth") else {})}
+    preference = {"language": language} if language is not None else {}
+
+    def apply():
+        settings = ctx.obj["manager"].configure(values, language=language)
+        return redact_settings({**settings, **preference})
+
     mutate(
         ctx,
         "config.set",
-        target,
+        redact_settings({**values, **preference}),
         dry_run,
-        lambda: redact_settings(ctx.obj["manager"].configure(values)),
+        apply,
     )
 
 

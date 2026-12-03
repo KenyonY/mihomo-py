@@ -57,7 +57,8 @@ The bundled core is used by default. PATH is searched only when you explicitly s
 | `sub use NAME` | Select cached content; validate and restart if running, otherwise only save the selection |
 | `sub remove NAME --yes` | Delete the record and cached YAML; the running subscription cannot be deleted |
 | `system-proxy enable / disable / status` | Enable, restore, or inspect the desktop HTTP/HTTPS proxy |
-| `config show` | Show local settings |
+| `config show [--show-secrets]` | Show proxy settings, TUN status and the TUI language preference. Proxy credentials are masked by default |
+| `config set --language auto\|zh\|en` | Choose the language for the next TUI launch. Use `auto` to follow the system locale. Changing the language alone keeps the core running |
 | `config set --proxy-port 17897 --controller-port 19090 --mode rule` | Change settings; restart if running |
 | `core start` | Start cached content in the background; leave a healthy existing instance running |
 | `core restart` | Validate and restart without fetching the subscription |
@@ -76,7 +77,9 @@ Subscription mutations, configuration changes, node switching / testing, and cor
 ### Inspect and edit subscriptions
 
 ```bash
+mihomo-py sub list
 mihomo-py sub show work
+mihomo-py sub update work
 mihomo-py --json sub list --full-source
 mihomo-py sub set work --rename office
 mihomo-py sub set office ./new.yaml

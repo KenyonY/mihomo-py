@@ -57,7 +57,8 @@ zsh 使用 `read -rs 'SUB_URL?订阅 URL: '`。也可直接传入 URL：
 | `sub use NAME` | 选择已缓存订阅；运行中则校验并重启，停止时只保存选择 |
 | `sub remove NAME --yes` | 删除订阅记录、缓存原文及无引用的孤立 `core-data` 目录 |
 | `override show/set/clear [--sub NAME]` | 管理全局或订阅级 YAML 规则/配置覆写（更新订阅后保留） |
-| `config show [--show-secrets]` | 查看本机设置（默认脱敏代理认证） |
+| `config show [--show-secrets]` | 查看本机代理设置、TUN 状态和 TUI 语言偏好，默认脱敏代理认证 |
+| `config set --language auto\|zh\|en` | 设置下次打开 TUI 时使用的语言，`auto` 跟随系统，单改语言不中断内核 |
 | `config set --proxy-port 17897 --mode rule [--proxy-auth user:pass]` | 修改设置；仅切模式零中断热生效，其余变更自动重启并在失败时回滚 |
 | `core start` | 从当前缓存后台启动；已健康运行则不重复启动 |
 | `core run [--with-web] [--auto-update-hours N]` | 前台阻塞托管内核（适用于 systemd / launchd / `docker run -d`） |
@@ -81,7 +82,9 @@ zsh 使用 `read -rs 'SUB_URL?订阅 URL: '`。也可直接传入 URL：
 ### 查看与编辑订阅
 
 ```bash
+mihomo-py sub list
 mihomo-py sub show work
+mihomo-py sub update work
 mihomo-py --json sub list --full-source
 mihomo-py sub set work --rename office
 mihomo-py sub set office ./new.yaml
