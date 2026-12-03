@@ -67,11 +67,11 @@ def supported():
 
 
 @contextmanager
-def backend(service=None, *, restoring=False):
+def backend(instance, service=None, *, restoring=False):
     if sys.platform == "darwin":
         from .macos_proxy import open_proxy
 
-        with open_proxy(service) as proxy:
+        with open_proxy(service, instance) as proxy:
             yield proxy
         return
     if sys.platform != "linux" or (not restoring and not supported()):
@@ -106,7 +106,7 @@ class SystemProxy:
                 if record["instance"] != self.instance:
                     raise AppError("system_proxy_busy", "请先在占用系统代理的实例中关闭开关。", 5)
                 raise AppError("system_proxy_owned", "请先关闭现有系统代理开关。", 5)
-            with backend() as proxy:
+            with backend(self.instance) as proxy:
                 self.apply(proxy, settings)
 
     def apply(self, proxy, settings):
@@ -143,7 +143,7 @@ class SystemProxy:
                 not record["pending"]
             ):
                 return
-            with backend(record["service"], restoring=True) as proxy:
+            with backend(self.instance, record["service"], restoring=True) as proxy:
                 if proxy is None:  # The original macOS service was removed.
                     self.path.unlink()
                     return
@@ -186,7 +186,7 @@ class SystemProxy:
         with self.store.lock():
             record = self.record()
             if record and record["instance"] == self.instance:
-                with backend(record["service"], restoring=True) as proxy:
+                with backend(self.instance, record["service"], restoring=True) as proxy:
                     if proxy is None:
                         self.path.unlink()
                     else:
@@ -198,6 +198,7 @@ class SystemProxy:
         changes = {}
         endpoint_changed = False
         previous = record.get("previous", before)
+        allowed = record.get("restore_keys", target)
 
         def still_owned(key):
             return current[key] == target[key] or (
@@ -214,11 +215,12 @@ class SystemProxy:
                 endpoint_changed = True
                 continue
             for key in group:
-                if still_owned(key) and current[key] != before[key]:
+                if key in allowed and still_owned(key) and current[key] != before[key]:
                     changes[key] = before[key]
         # Reverse the enable order: restore authentication only after its endpoint.
         # A retry must also recognize keys already restored by an interrupted write.
         record["pending"] = True
+        record["restore_keys"] = list(changes)
         self.save(record)
         proxy.write({key: changes[key] for key in reversed(target) if key in changes})
         self.path.unlink()

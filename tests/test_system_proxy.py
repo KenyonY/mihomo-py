@@ -72,6 +72,32 @@ def test_partial_write_rollback_and_retry(desktop, tmp_path, monkeypatch):
     assert desktop.read() == original and not owner.owned()
 
 
+def test_restore_retry_cannot_reclaim_an_externally_changed_endpoint(
+    desktop, tmp_path, monkeypatch
+):
+    owner = SystemProxy(tmp_path / "instance")
+    original = desktop.read()
+    owner.enable({"host": "127.0.0.1", "proxy_port": 7897})
+    desktop.write({"http.port": original["http.port"]})
+
+    def interrupted(self, changes):
+        assert "http.host" not in changes
+        raise AppError("failed", "injected failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(GnomeProxy, "write", interrupted)
+        with pytest.raises(AppError):
+            owner.disable()
+    owner.disable()
+    assert desktop.read() == {
+        **original,
+        "http.host": "'127.0.0.1'",
+        "http.use-authentication": "false",
+        "mode": "'manual'",
+    }
+    assert not owner.owned()
+
+
 def test_failed_port_move_restores_running_endpoint(desktop, tmp_path, monkeypatch):
     owner = SystemProxy(tmp_path / "instance")
     original = desktop.read()
@@ -134,6 +160,43 @@ async def test_settings_toggle_real_core_and_cli_stop(desktop, real_core, source
     assert desktop.read() == original and not real_core.system_proxy.owned()
 
 
+def check_mac_ownership(sc, prefs):
+    first = MacProxy(sc, prefs, "fixture", "account-a-instance")
+    second = MacProxy(sc, prefs, "fixture", "account-b-instance")
+    saved = {"ExceptionsList": ["localhost"], "HTTPProxy": "office", "ProxyAutoConfigEnable": 1}
+    assert sc.SCPreferencesPathSetValue(prefs, first.path, saved)
+    before = first.read()
+    assert first.can_manage(restoring=False)
+    target = first.target("127.0.0.1", 7897)
+    first.write(target)
+    assert first.read() == target
+    with pytest.raises(AppError, match="实例"):
+        second.can_manage(restoring=False)
+    assert not second.can_manage(restoring=True)
+    assert first.can_manage(restoring=True)
+    first.write(before)
+    assert first.config() == saved
+    assert second.can_manage(restoring=False) and second.owner() is None
+
+
+def test_mac_ownership_across_login_users():
+    from unittest.mock import Mock
+
+    sc = Mock()
+    prefs = {}
+
+    def put(prefs, key, value):
+        prefs[key] = value
+        return True
+
+    sc.SCPreferencesGetValue.side_effect = dict.get
+    sc.SCPreferencesPathGetValue.side_effect = dict.get
+    sc.SCPreferencesSetValue.side_effect = put
+    sc.SCPreferencesPathSetValue.side_effect = put
+    sc.SCPreferencesRemoveValue.side_effect = lambda prefs, key: prefs.pop(key) is not None
+    check_mac_ownership(sc, prefs)
+
+
 @pytest.mark.skipif(sys.platform != "darwin", reason="requires Apple's SystemConfiguration")
 def test_native_mac_proxy_in_private_preferences(tmp_path):
     import Security
@@ -152,14 +215,6 @@ def test_native_mac_proxy_in_private_preferences(tmp_path):
     prefs = sc.SCPreferencesCreate(None, "mihomo-py-test", str(tmp_path / "proxy.plist"))
     assert sc.SCPreferencesLock(prefs, False)
     try:
-        proxy = MacProxy(sc, prefs, "fixture")
-        saved = {"ExceptionsList": ["localhost"], "HTTPProxy": "office", "ProxyAutoConfigEnable": 1}
-        assert sc.SCPreferencesPathSetValue(prefs, proxy.path, saved)
-        before = proxy.read()
-        target = proxy.target("127.0.0.1", 7897)
-        proxy.write(target)
-        assert proxy.read() == target
-        proxy.write(before)
-        assert proxy.config() == saved
+        check_mac_ownership(sc, prefs)
     finally:
         sc.SCPreferencesUnlock(prefs)
