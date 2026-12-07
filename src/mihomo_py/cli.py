@@ -40,10 +40,15 @@ def emit(data, fmt):
 
 def default_directory():
     configured = os.environ.get("XDG_CONFIG_HOME")
-    base = Path(configured) if configured else Path.home() / ".config"
-    if not base.is_absolute():
-        base = Path.home() / ".config"
-    return str(base / "mihomo-py")
+    if configured:
+        base = Path(configured)
+        if base.is_absolute():
+            return str(base / "mihomo-py")
+    if sys.platform == "win32":
+        appdata = os.environ.get("APPDATA")
+        if appdata and Path(appdata).is_absolute():
+            return str(Path(appdata) / "mihomo-py")
+    return str(Path.home() / ".config" / "mihomo-py")
 
 
 class AuthorizedCommand(click.Command):
@@ -548,7 +553,10 @@ def proxy():
 
 
 @proxy.command("env")
-@click.option("--shell", type=click.Choice(["bash", "zsh", "fish", "posix"]))
+@click.option(
+    "--shell",
+    type=click.Choice(["bash", "zsh", "fish", "posix", "powershell", "cmd"]),
+)
 @click.option("--unset", is_flag=True, help="输出清除语句；不恢复先前的代理变量。")
 @click.option("--no-proxy", help="临时覆盖 NO_PROXY。")
 @click.option("--format", "fmt", type=click.Choice(["json", "table"]))
@@ -588,7 +596,7 @@ def proxy_check(ctx, url, timeout):
 
 @cli.group("system-proxy")
 def system_proxy_group():
-    """管理本机 GNOME、KDE Plasma 或 macOS 桌面系统代理。"""
+    """管理本机 GNOME、KDE Plasma、macOS 或 Windows 桌面系统代理。"""
 
 
 @system_proxy_group.command("status")
@@ -864,7 +872,7 @@ def core_logs(ctx, lines, follow):
         else:
             click.echo("".join(recent), nl=False)
         return
-    with path.open(errors="replace") as stream:
+    with path.open(encoding="utf-8", errors="replace") as stream:
         stream.seek(0, os.SEEK_END)
         while True:
             for line in recent:

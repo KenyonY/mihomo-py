@@ -120,6 +120,8 @@ def login_desktop():
 def desktop_backend():
     if sys.platform == "darwin":
         return "macos"
+    if sys.platform == "win32":
+        return "windows"
     if sys.platform == "linux":
         desktop = os.environ.get("XDG_CURRENT_DESKTOP") or login_desktop()
         for name in desktop.lower().split(":"):
@@ -148,20 +150,34 @@ def backend(instance, record=None, *, name=None, read_only=False):
         yield GnomeProxy()
     elif name == "kde" and sys.platform == "linux":
         yield kde_proxy.KdeProxy(service)
+    elif name == "windows" and sys.platform == "win32":
+        from .windows_proxy import WindowsProxy
+
+        yield WindowsProxy(service)
     else:
-        raise AppError("system_proxy_unsupported", "系统代理需要 GNOME、KDE Plasma 或 macOS。", 2)
+        raise AppError(
+            "system_proxy_unsupported", "系统代理需要 GNOME、KDE Plasma、macOS 或 Windows。", 2
+        )
+
+
+def _desktop_state_dir():
+    if sys.platform == "win32":
+        local_app_data = os.environ.get("LOCALAPPDATA")
+        if local_app_data and Path(local_app_data).is_absolute():
+            return Path(local_app_data) / "mihomo-py" / "desktop"
+    return Path.home() / ".local/state/mihomo-py/desktop"
 
 
 class SystemProxy:
     def __init__(self, instance):
         self.instance = str(instance)
         # Desktop preferences are shared by all instances of the current user.
-        self.store = Store(Path.home() / ".local/state/mihomo-py/desktop")
+        self.store = Store(_desktop_state_dir())
         self.path = self.store.root / "owner.json"
 
     def record(self):
         try:
-            return json.loads(self.path.read_text())
+            return json.loads(self.path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return None
 

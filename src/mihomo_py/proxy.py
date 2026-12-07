@@ -3,6 +3,7 @@
 import os
 import shlex
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.parse
@@ -54,8 +55,28 @@ def environment(manager, no_proxy=None):
 
 def shell_statements(variables, shell, unset=False):
     lines = []
+    if shell in ("powershell", "cmd"):
+        seen = set()
+        deduped = {}
+        for key, value in variables.items():
+            upper = key.upper()
+            if upper not in seen:
+                seen.add(upper)
+                deduped[key] = value
+        variables = deduped
     for key, value in variables.items():
-        if unset:
+        if shell == "powershell":
+            if unset:
+                lines.append(f"Remove-Item Env:{key} -ErrorAction SilentlyContinue")
+            else:
+                quoted = value.replace("'", "''")
+                lines.append(f"$env:{key} = '{quoted}'")
+        elif shell == "cmd":
+            if unset:
+                lines.append(f'set "{key}="')
+            else:
+                lines.append(f'set "{key}={value}"')
+        elif unset:
             lines.append(f"set -e {key};" if shell == "fish" else f"unset {key};")
         elif shell == "fish":
             # Fish single quotes only interpret escaped backslashes and apostrophes.
@@ -72,7 +93,15 @@ def run(manager, command, no_proxy=None):
         raise AppError("core_stopped", "内核未运行或不健康。", 3, "先运行 core start。")
     values = environment(manager, no_proxy)["variables"]
     environ = {k: v for k, v in os.environ.items() if k.upper() not in PROXY_KEYS}
-    environ.update(values)
+    if sys.platform == "win32":
+        seen = set()
+        for key, value in values.items():
+            upper = key.upper()
+            if upper not in seen:
+                seen.add(upper)
+                environ[key] = value
+    else:
+        environ.update(values)
     try:
         child = subprocess.Popen(command, env=environ)
     except FileNotFoundError as exc:
