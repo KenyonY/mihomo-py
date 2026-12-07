@@ -17,6 +17,41 @@ from .manager import Manager
 from .store import LANGUAGE_OPTIONS, redact_settings, valid_host, valid_proxy_auth
 
 
+def is_tty(stream):
+    try:
+        if not stream.isatty():
+            return False
+    except (AttributeError, ValueError, OSError):
+        return False
+    if sys.platform == "win32":
+        import ctypes
+        import msvcrt
+        from ctypes import wintypes
+
+        try:
+            handle = msvcrt.get_osfhandle(stream.fileno())
+        except (AttributeError, OSError, ValueError):
+            return False
+        mode = wintypes.DWORD()
+        return bool(ctypes.windll.kernel32.GetConsoleMode(handle, ctypes.byref(mode)))
+    return True
+
+
+def _configure_stdio():
+    if sys.platform != "win32":
+        return
+    for stream, errors in ((sys.stdin, None), (sys.stdout, "replace"), (sys.stderr, "replace")):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure:
+            try:
+                kwargs = {"encoding": "utf-8"}
+                if errors:
+                    kwargs["errors"] = errors
+                reconfigure(**kwargs)
+            except (OSError, ValueError):
+                pass
+
+
 def emit(data, fmt):
     if fmt == "json":
         click.echo(json.dumps(data, ensure_ascii=False))
@@ -113,18 +148,18 @@ def cli(ctx, data_dir, core_binary, timeout, fmt, json_output, sudo_mode):
     """
     ctx.obj = {
         "manager": Manager(data_dir, core_binary, timeout),
-        "format": "json" if json_output else fmt or ("table" if sys.stdout.isatty() else "json"),
+        "format": "json" if json_output else fmt or ("table" if is_tty(sys.stdout) else "json"),
     }
     if ctx.invoked_subcommand is None:
         privilege.authorize(ctx)
-        if sys.stdin.isatty() and sys.stdout.isatty() and not json_output and fmt is None:
+        if is_tty(sys.stdin) and is_tty(sys.stdout) and not json_output and fmt is None:
             launch_tui(ctx.obj["manager"])
         else:
             emit(ctx.obj["manager"].status(), ctx.obj["format"])
 
 
 def launch_tui(manager):
-    if not sys.stdin.isatty() or not sys.stdout.isatty() or os.environ.get("TERM") == "dumb":
+    if not is_tty(sys.stdin) or not is_tty(sys.stdout) or os.environ.get("TERM") == "dumb":
         raise AppError("terminal_required", "TUI 需要交互式终端。请使用子命令或 core status。", 2)
     from .tui import MihomoApp
 
@@ -234,7 +269,7 @@ def mutate(ctx, action, target, dry_run, operation):
 
 def read_source(source):
     if source == "-":
-        if sys.stdin.isatty():
+        if is_tty(sys.stdin):
             raise AppError("missing_source", "请通过管道从 stdin 提供订阅地址或文件路径。", 2)
         source = sys.stdin.readline().removesuffix("\n").removesuffix("\r")
     if not source:
@@ -378,7 +413,7 @@ def sub_use(ctx, name, dry_run):
 def sub_remove(ctx, name, yes, dry_run):
     """删除订阅；运行中的当前订阅须先停止或切换。"""
     if not dry_run and not yes:
-        if not sys.stdin.isatty():
+        if not is_tty(sys.stdin):
             raise AppError("confirmation_required", "删除订阅需要 --yes。", 2)
         click.confirm(f"删除订阅 {name}？", abort=True, err=True)
     mutate(ctx, "sub.remove", {"name": name}, dry_run, lambda: ctx.obj["manager"].remove(name))
@@ -410,7 +445,7 @@ def override_set(ctx, source, sub_name, dry_run):
     """从文件或 -（stdin）设置覆写 YAML；经内核校验后生效。"""
     try:
         if source == "-":
-            if sys.stdin.isatty():
+            if is_tty(sys.stdin):
                 raise AppError("missing_source", "请通过管道从 stdin 提供覆写 YAML 内容。", 2)
             content = sys.stdin.read()
         else:
@@ -438,7 +473,7 @@ def override_set(ctx, source, sub_name, dry_run):
 def override_clear(ctx, sub_name, yes, dry_run):
     """清空全局或订阅级覆写配置。"""
     if not dry_run and not yes:
-        if not sys.stdin.isatty():
+        if not is_tty(sys.stdin):
             raise AppError("confirmation_required", "清空覆写需要 --yes。", 2)
         label = f"订阅 {sub_name} 的覆写" if sub_name else "全局覆写"
         click.confirm(f"清空{label}？", abort=True, err=True)
@@ -481,7 +516,7 @@ def host_option(ctx, param, value):
 
 def read_proxy_auth(value):
     if value == "-":
-        if sys.stdin.isatty():
+        if is_tty(sys.stdin):
             raise AppError("missing_proxy_auth", "请通过管道从 stdin 提供 user:password。", 2)
         value = sys.stdin.readline().removesuffix("\n").removesuffix("\r")
     if not valid_proxy_auth(value):
@@ -674,7 +709,7 @@ def tun_enable(ctx, device, stack, exclude_address, clear_excludes, yes, dry_run
     options = tun_arguments(device, stack, exclude_address, clear_excludes)
     target = manager.tun_options(True, **options)
     if not dry_run and not yes:
-        if not sys.stdin.isatty():
+        if not is_tty(sys.stdin):
             raise AppError("confirmation_required", "启用 TUN 需要 --yes。", 2,
                            "TUN 可能中断 SSH；确认网络恢复方式后添加 --yes。")
         click.confirm("TUN 需要 CAP_NET_ADMIN，可能中断 SSH；节点不可用时本机可能断网。"
@@ -868,7 +903,7 @@ def core_logs(ctx, lines, follow):
     recent = read_tail_lines(path, lines)
     if not follow:
         if ctx.obj["format"] == "json":
-            emit({"lines": [line.rstrip("\n") for line in recent]}, "json")
+            emit({"lines": [line.rstrip("\r\n") for line in recent]}, "json")
         else:
             click.echo("".join(recent), nl=False)
         return
@@ -877,7 +912,7 @@ def core_logs(ctx, lines, follow):
         while True:
             for line in recent:
                 if ctx.obj["format"] == "json":
-                    emit({"line": line.rstrip("\n")}, "json")
+                    emit({"line": line.rstrip("\r\n")}, "json")
                 else:
                     click.echo(line, nl=False)
             recent = stream.readlines()
@@ -992,7 +1027,7 @@ def service_uninstall(ctx, system, yes, dry_run):
         emit({"action": "service.uninstall", "target": target, "executed": False}, "json")
         ctx.exit(10)
     if not yes:
-        if not sys.stdin.isatty():
+        if not is_tty(sys.stdin):
             raise AppError("confirmation_required", "卸载服务需要 --yes。", 2)
         click.confirm(f"停用并删除服务文件 {target['path']}？", abort=True, err=True)
     emit(system_service.uninstall_service(system=system), ctx.obj["format"])
@@ -1007,6 +1042,7 @@ def service_status_cmd(ctx, system):
 
 
 def main():
+    _configure_stdio()
     error = None
     try:
         result = cli.main(standalone_mode=False)

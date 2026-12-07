@@ -38,6 +38,7 @@ def command(tmp_path):
             input=input,
             capture_output=True,
             text=True,
+            encoding="utf-8",
             timeout=45,
         )
         assert result.returncode == expected, (result.stdout, result.stderr, result.returncode)

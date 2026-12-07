@@ -21,8 +21,9 @@ async def settled(app, pilot):
     # Pilot waits for animations after keypresses, including after app shutdown.
     app.animation_level = "none"
     await pilot.pause()
-    await asyncio.wait_for(app.workers.wait_for_complete(), 20)
-    await pilot.pause()
+    while app.workers:
+        await asyncio.wait_for(app.workers.wait_for_complete(), 20)
+        await pilot.pause()
 
 
 async def test_system_language_detection_and_fallback(monkeypatch):

@@ -11,7 +11,7 @@ from hatchling.builders.hooks.plugin.interface import BuildHookInterface
 class DashboardHook(BuildHookInterface):
     def initialize(self, version, build_data):
         root = Path(self.root) / "src/mihomo_py_web/_vendor"
-        manifest = json.loads((root / "manifest.json").read_text())
+        manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
         for asset in manifest["assets"]:
             path = root / asset["path"]
             if (
@@ -25,6 +25,8 @@ class DashboardHook(BuildHookInterface):
             raise ValueError(
                 "Missing subscription portal; run npm ci && npm run build in web/frontend"
             )
-        assets = re.findall(r'(?:src|href)="(/assets/[^"]+)"', index.read_text())
+        assets = re.findall(
+            r'(?:src|href)="(/assets/[^"]+)"', index.read_text(encoding="utf-8")
+        )
         if not assets or any(not (portal / path.lstrip("/")).is_file() for path in assets):
             raise ValueError("Missing subscription portal assets; rebuild web/frontend")

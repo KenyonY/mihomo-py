@@ -8,7 +8,7 @@ Subscriptions, nodes and logs — without leaving SSH.
 
 [![PyPI](https://img.shields.io/pypi/v/mihomo-py?color=8bbbc5)](https://pypi.org/project/mihomo-py/)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-8bbbc5)](https://pypi.org/project/mihomo-py/)
-![Platform](https://img.shields.io/badge/Linux%20%7C%20macOS-x86__64%20%7C%20ARM64-a3afc2)
+![Platform](https://img.shields.io/badge/Linux%20%7C%20macOS%20%7C%20Windows-x86__64%20%7C%20ARM64-a3afc2)
 
 [English](README.md) · [简体中文](README.zh-CN.md)
 
@@ -16,7 +16,7 @@ Subscriptions, nodes and logs — without leaving SSH.
 
 ![TUI: subscriptions, core controls and server status](docs/assets/tui-subscriptions.en.png)
 
-A [mihomo](https://github.com/MetaCubeX/mihomo) client for Linux servers and Apple Silicon Macs. Add a subscription, start the core, and manage it with your mouse or keyboard. The core and default GEO databases ship with the package.
+A [mihomo](https://github.com/MetaCubeX/mihomo) client for Linux servers, Apple Silicon Macs, and Windows (x86_64). Add a subscription, start the core, and manage it with your mouse or keyboard. The core and default GEO databases ship with the package.
 
 The TUI screenshots show v0.1.5 in English at 100 × 32. Use the language button to switch between English and Chinese.
 
@@ -27,11 +27,11 @@ python -m pip install mihomo-py
 mihomo-py
 ```
 
-Requires **Python 3.11+** and either **Linux 5.3+ (x86_64 / aarch64, with pidfd)** or **macOS 12+ (Apple Silicon / arm64)**. Works with virtual environments, system Python and Conda. macOS supports the CLI, TUI, subscriptions, HTTP/SOCKS proxy and optional Web UI; TUN and `--sudo` remain Linux-only. Recommended terminal size: **80 × 24** or larger. The TUI follows the system language on first launch and supports Chinese and English; use the language button to switch between Follow system, Chinese, and English.
+Requires **Python 3.11+** and **Linux 5.3+ (x86_64 / aarch64, with pidfd)**, **macOS 12+ (Apple Silicon / arm64)**, or **Windows 10/11 (x86_64)**. Works with virtual environments, system Python and Conda. macOS and Windows support the CLI, TUI, subscriptions, HTTP/SOCKS proxy, system proxy and optional Web UI; TUN and `--sudo` remain Linux-only, and `service` management supports Linux/macOS. Recommended terminal size: **80 × 24** or larger. The TUI follows the system language on first launch and supports Chinese and English; use the language button to switch between Follow system, Chinese, and English.
 
 1. Click **Add**, or press `Ctrl+A`. Enter a name and a subscription URL or local YAML path.
 2. Single-click to browse a subscription; double-click or press `Enter` to use it.
-3. Click **Start**. Your HTTP/SOCKS proxy is ready at `127.0.0.1:7897` by default. On GNOME, KDE Plasma or macOS, choose **Settings → Enable system proxy** for browsers that follow system settings. The CLI equivalent is `mihomo-py system-proxy enable`. [System proxy switch](docs/tui.en.md#system-proxy)
+3. Click **Start**. Your HTTP/SOCKS proxy is ready at `127.0.0.1:7897` by default. On GNOME, KDE Plasma, macOS or Windows, choose **Settings → Enable system proxy** for browsers that follow system settings. The CLI equivalent is `mihomo-py system-proxy enable`. [System proxy switch](docs/tui.en.md#system-proxy)
 
 Subscriptions must be complete Clash/mihomo YAML configurations. Base64 node lists and individual proxy links are not supported.
 

@@ -86,7 +86,7 @@ def read_tail_lines(path: Path, lines: int, *, chunk_size: int = 64 * 1024):
             newlines = buffer.count(b"\n")
         if position > 0:
             _, _, buffer = buffer.partition(b"\n")
-        text = buffer.decode(errors="replace")
+        text = buffer.decode(errors="replace").replace("\r\n", "\n")
         return text.splitlines(keepends=True)[-lines:]
 
 

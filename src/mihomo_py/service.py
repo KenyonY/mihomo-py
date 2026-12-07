@@ -6,7 +6,7 @@ import plistlib
 import shutil
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from .config import normalize_proxy_url
 from .errors import AppError, Message
@@ -165,11 +165,12 @@ def render_launchd_plist(
     return plistlib.dumps(payload, fmt=plistlib.FMT_XML, sort_keys=False).decode("utf-8")
 
 
-def service_path(*, system: bool = False, platform_name: str | None = None) -> Path:
+def service_path(*, system: bool = False, platform_name: str | None = None) -> Path | PurePosixPath:
     plat = platform_name or sys.platform
     if plat == "linux":
         if system:
-            return Path("/etc/systemd/system") / SYSTEMD_UNIT_NAME
+            path_cls = PurePosixPath if sys.platform == "win32" else Path
+            return path_cls("/etc/systemd/system") / SYSTEMD_UNIT_NAME
         config_home = os.environ.get("XDG_CONFIG_HOME")
         base = Path(config_home) if config_home and Path(config_home).is_absolute() else (
             Path.home() / ".config"
