@@ -6,6 +6,7 @@ import secrets
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -222,7 +223,7 @@ class Engine:
             )
         fd, temporary = tempfile.mkstemp(prefix=".check-", suffix=".yaml", dir=self.root)
         try:
-            with os.fdopen(fd, "w") as stream:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
                 stream.write(
                     render(
                         content,
@@ -288,7 +289,7 @@ class Engine:
         if not self.record_path.exists():
             return None
         try:
-            record = json.loads(self.record_path.read_text())
+            record = json.loads(self.record_path.read_text(encoding="utf-8"))
             if isinstance(record, dict) and isinstance(record.get("settings"), dict):
                 record["settings"].setdefault("host", DEFAULT_SETTINGS["host"])
                 record["settings"].setdefault(
@@ -426,8 +427,10 @@ class Engine:
             ):
                 continue
             with socket.socket(type=kind) as sock:
-                if kind == socket.SOCK_STREAM:
+                if kind == socket.SOCK_STREAM and sys.platform != "win32":
                     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                elif sys.platform == "win32" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                    sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
                 try:
                     sock.bind((host, port))
                 except OSError as exc:
@@ -511,12 +514,21 @@ class Engine:
                 tun.require_owned_snapshot(record, net, baseline)
 
         try:
+            popen_kwargs = (
+                {
+                    "creationflags": (
+                        subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
+                    )
+                }
+                if sys.platform == "win32"
+                else {"start_new_session": True}
+            )
             child = subprocess.Popen(
                 command,
                 stdin=subprocess.DEVNULL,
                 stdout=log_fd,
                 stderr=log_fd,
-                start_new_session=True,
+                **popen_kwargs,
             )
             record["pid"] = child.pid
             if tun_enabled:
@@ -595,7 +607,7 @@ class Engine:
         """One private credential for the controller and the optional Web manager."""
         secret_path = self.root / "controller-secret"
         if secret_path.exists():
-            secret = secret_path.read_text().strip()
+            secret = secret_path.read_text(encoding="utf-8").strip()
             if not secret or any(character.isspace() for character in secret):
                 raise AppError("invalid_secret", "controller-secret 无效，请恢复备份。")
         else:
@@ -627,7 +639,7 @@ class Engine:
             # Disabling TUN still needs network inspection to verify cleanup.
             # Discover an unavailable iproute2 before stopping the working core.
             tun.network()
-        previous = self.runtime_path.read_text() if old else None
+        previous = self.runtime_path.read_text(encoding="utf-8") if old else None
         # Check changed ports before stopping the working instance.
         if old:
             self.check_ports(settings, previous=old["settings"])

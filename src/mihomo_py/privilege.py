@@ -1,7 +1,6 @@
 """Explicit, per-process TUN authorization without changing file capabilities."""
 
 import os
-import pwd
 import re
 import sys
 from pathlib import Path
@@ -13,6 +12,8 @@ REEXEC = "_MIHOMO_PY_SUDO_ACTIVE"
 
 
 def ready():
+    if sys.platform != "linux":
+        return False
     if not tun.permission()["cap_net_admin"]:
         return False
     if os.geteuid() == 0:
@@ -48,6 +49,8 @@ def authorize(context):
             "sudo_permission_denied", "授权后仍未获得可传递给内核的 CAP_NET_ADMIN。", 4,
             "请管理员检查 sudo 策略、容器权限和 capability bounding set。",
         )
+    import pwd
+
     user = pwd.getpwuid(os.getuid())
     sudo, capsh, env = (system_tool(name) for name in ("sudo", "capsh", "env"))
     arguments = [sudo, "-E"]

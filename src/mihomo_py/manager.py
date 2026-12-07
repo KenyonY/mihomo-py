@@ -1,5 +1,4 @@
 import copy
-import fcntl
 import json
 import os
 import shutil
@@ -53,6 +52,7 @@ from .store import (
     Store,
     atomic_write,
     controller_address,
+    file_lock,
     redact_settings,
     valid_host,
     valid_proxy_auth,
@@ -153,7 +153,9 @@ class Manager:
             and running["subscription"] in state["subs"]
             and (resolved is None or running["subscription"] == resolved)
         )
-        previous_runtime = self.engine.runtime_path.read_text() if affected_running else None
+        previous_runtime = (
+            self.engine.runtime_path.read_text(encoding="utf-8") if affected_running else None
+        )
         replaced = False
         try:
             if affected_running:
@@ -306,7 +308,7 @@ class Manager:
     def web_gateway(self):
         path = self.store.root / "web-service.json"
         try:
-            record = json.loads(path.read_text())
+            record = json.loads(path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return None
         identity = process_identity(record["pid"], record["identity"])
@@ -318,16 +320,10 @@ class Manager:
     def web_control(self):
         # The child needs the state lock to register; use a separate lock for
         # parent lifecycle operations and release it before returning to the UI.
-        self.store.root.mkdir(parents=True, exist_ok=True, mode=0o700)
-        fd = os.open(self.store.root / ".web-control.lock", os.O_CREAT | os.O_RDWR, 0o600)
-        try:
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError as exc:
-                raise AppError("busy", "Web 服务正在开启或关闭，请稍后重试。", 5) from exc
-            yield
-        finally:
-            os.close(fd)
+        yield from file_lock(
+            self.store.root / ".web-control.lock",
+            "Web 服务正在开启或关闭，请稍后重试。",
+        )
 
     def start_web(self, *, host=None, port=9091):
         with self.web_control():
@@ -370,13 +366,22 @@ class Manager:
         log = log_path.open("ab")
         child = None
         try:
+            popen_kwargs = (
+                {
+                    "creationflags": (
+                        subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
+                    )
+                }
+                if sys.platform == "win32"
+                else {"start_new_session": True}
+            )
             child = subprocess.Popen(
                 command,
                 stdin=subprocess.DEVNULL,
                 stdout=log,
                 stderr=log,
-                start_new_session=True,
                 close_fds=True,
+                **popen_kwargs,
             )
             log.close()
             deadline = time.monotonic() + 5
@@ -435,7 +440,7 @@ class Manager:
         """Stop only the detached subscription gateway owned by this instance."""
         path = self.store.root / "web-service.json"
         try:
-            record = json.loads(path.read_text())
+            record = json.loads(path.read_text(encoding="utf-8"))
         except (FileNotFoundError, json.JSONDecodeError):
             return False
         expected = record.get("identity")
@@ -449,14 +454,15 @@ class Manager:
             expected=expected,
         )
         try:
-            if json.loads(path.read_text()) == record:
+            if json.loads(path.read_text(encoding="utf-8")) == record:
                 path.unlink(missing_ok=True)
         except FileNotFoundError:
             pass
-        try:
-            os.waitpid(record["pid"], os.WNOHANG)
-        except ChildProcessError:
-            pass
+        if hasattr(os, "WNOHANG"):
+            try:
+                os.waitpid(record["pid"], os.WNOHANG)
+            except ChildProcessError:
+                pass
         return stopped
 
     def web(self):
@@ -477,7 +483,7 @@ class Manager:
                 "web_missing", "尚未安装 Web 面板资源。", 3,
                 "运行 pip install 'mihomo-py[web]'，然后 core restart。",
             )
-        if not parse(self.engine.runtime_path.read_text()).get("external-ui"):
+        if not parse(self.engine.runtime_path.read_text(encoding="utf-8")).get("external-ui"):
             raise AppError(
                 "web_restart_required", "当前内核尚未加载 Web 面板。", 5,
                 "安装 [web] 后运行 core restart，再打开 Web 面板。",
@@ -494,7 +500,7 @@ class Manager:
     def commit(self, new, *, subscription_change=None):
         running = self.engine.running()
         replacement_required = False
-        previous = self.engine.runtime_path.read_text() if running else None
+        previous = self.engine.runtime_path.read_text(encoding="utf-8") if running else None
         name = new["selected"]
         settings = new["settings"]
         if subscription_change:
@@ -554,7 +560,7 @@ class Manager:
         if secret == self.engine.controller_secret():
             return {"changed": False}
         old = self.engine.running()
-        previous = self.engine.runtime_path.read_text() if old else None
+        previous = self.engine.runtime_path.read_text(encoding="utf-8") if old else None
         if old:
             config = parse(previous)
             config["secret"] = secret
@@ -830,7 +836,7 @@ class Manager:
             return False
         new_mode = new["settings"]["mode"]
         previous_mode = running["settings"]["mode"]
-        previous_runtime = self.engine.runtime_path.read_text()
+        previous_runtime = self.engine.runtime_path.read_text(encoding="utf-8")
         previous_record = json.dumps(running)
         controller = Controller(self.engine)
         controller.set_mode(new_mode)

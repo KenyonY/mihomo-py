@@ -182,7 +182,7 @@ def create_app(manager, *, host=None, port=None, max_auth_failures=15, auth_wind
 
         async def unregister(application):
             if registration_path.exists() and json.loads(
-                registration_path.read_text()
+                registration_path.read_text(encoding="utf-8")
             ) == registration:
                 registration_path.unlink()
 

@@ -1,8 +1,9 @@
 import copy
-import fcntl
+import errno
 import ipaddress
 import json
 import os
+import sys
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
@@ -117,6 +118,45 @@ def atomic_write(path: Path, content: str):
             Path(temporary).unlink(missing_ok=True)
 
 
+def file_lock(path: Path, busy_message: str, *, retryable: bool = False):
+    """Non-blocking exclusive advisory lock shared by Store and Manager."""
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_BINARY", 0)
+    fd = os.open(path, flags, 0o600)
+    locked = False
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+
+            try:
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                locked = True
+            except OSError as exc:
+                if exc.errno in (errno.EACCES, errno.EDEADLK):
+                    raise AppError("busy", busy_message, 5, retryable=retryable) from exc
+                raise
+        else:
+            import fcntl
+
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                locked = True
+            except BlockingIOError as exc:
+                raise AppError("busy", busy_message, 5, retryable=retryable) from exc
+        yield
+    finally:
+        if locked and sys.platform == "win32":
+            import msvcrt
+
+            try:
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+            except OSError:
+                pass
+        os.close(fd)
+
+
 class Store:
     def __init__(self, root):
         self.root = Path(root).expanduser().resolve()
@@ -132,7 +172,7 @@ class Store:
                 "subs": {},
             }
         try:
-            state = json.loads(path.read_text())
+            state = json.loads(path.read_text(encoding="utf-8"))
             # Language preference was added without changing the state version.
             # Old state files follow the system language until the user chooses one.
             if isinstance(state, dict):
@@ -185,15 +225,8 @@ class Store:
 
     @contextmanager
     def lock(self):
-        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
-        fd = os.open(self.root / ".lock", os.O_CREAT | os.O_RDWR, 0o600)
-        try:
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError as exc:
-                raise AppError(
-                    "busy", "另一个命令正在修改此实例，请稍后重试。", 5, retryable=True
-                ) from exc
-            yield
-        finally:
-            os.close(fd)
+        yield from file_lock(
+            self.root / ".lock",
+            "另一个命令正在修改此实例，请稍后重试。",
+            retryable=True,
+        )

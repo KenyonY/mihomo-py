@@ -107,7 +107,7 @@ def permission():
     except (OSError, TypeError):
         capability = False
     return {
-        "root": os.geteuid() == 0,
+        "root": os.geteuid() == 0 if sys.platform != "win32" else False,
         "cap_net_admin": capability,
         "tun_access": os.access("/dev/net/tun", os.R_OK | os.W_OK),
     }
