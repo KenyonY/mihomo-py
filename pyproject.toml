@@ -5,10 +5,10 @@ build-backend = "hatchling.build"
 [project]
 name = "mihomo-py"
 version = "0.4.1"
-description = "A subscription and process manager for mihomo on Linux and macOS"
+description = "A subscription and process manager for mihomo on Linux, macOS, and Windows"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = ["click>=8.1,<9", "PyYAML>=6,<7", "textual>=8.2.8,<9", "maxminddb>=3,<4", "psutil>=7.2,<8; sys_platform == 'darwin'", "pyobjc-framework-SystemConfiguration>=10; sys_platform == 'darwin'", "pyobjc-framework-Security>=10; sys_platform == 'darwin'"]
+dependencies = ["click>=8.1,<9", "PyYAML>=6,<7", "textual>=8.2.8,<9", "maxminddb>=3,<4", "psutil>=7.2,<8; sys_platform == 'darwin' or sys_platform == 'win32'", "pyobjc-framework-SystemConfiguration>=10; sys_platform == 'darwin'", "pyobjc-framework-Security>=10; sys_platform == 'darwin'"]
 
 [project.scripts]
 mihomo-py = "mihomo_py.cli:main"

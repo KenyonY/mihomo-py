@@ -3,8 +3,10 @@
 import argparse
 import gzip
 import hashlib
+import io
 import json
 import urllib.request
+import zipfile
 from pathlib import Path
 
 
@@ -23,14 +25,20 @@ def main():
             raw = response.read()
         if hashlib.sha256(raw).hexdigest() != asset["download_sha256"]:
             raise ValueError(f"Download checksum mismatch: {asset['path']}")
-        content = gzip.decompress(raw) if asset.get("gzip") else raw
+        if asset.get("gzip"):
+            content = gzip.decompress(raw)
+        elif asset.get("zip_member"):
+            with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                content = archive.read(asset["zip_member"])
+        else:
+            content = raw
         if hashlib.sha256(content).hexdigest() != asset["sha256"]:
             raise ValueError(f"Asset checksum mismatch: {asset['path']}")
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary = path.with_suffix(".tmp")
         try:
             temporary.write_bytes(content)
-            temporary.chmod(0o755 if path.name == "mihomo" else 0o644)
+            temporary.chmod(0o755 if path.name in ("mihomo", "mihomo.exe") else 0o644)
             temporary.replace(path)
         finally:
             temporary.unlink(missing_ok=True)

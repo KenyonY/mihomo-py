@@ -25,7 +25,7 @@ def seed_dashboard(data_dir):
     root = dashboard_root()
     if root is None:
         return None
-    manifest = json.loads((root / "manifest.json").read_text())
+    manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
     asset = next(item for item in manifest["assets"] if item["path"] == "zashboard.zip")
     bootstrap = root.parent.joinpath("web_bootstrap.js").read_bytes()
     name = "ui-" + hashlib.sha256(asset["sha256"].encode() + bootstrap).hexdigest()[:16]
@@ -51,13 +51,16 @@ def seed_dashboard(data_dir):
             raise AppError("invalid_dashboard", "包内 Web 面板缺少入口文件。")
         index = directory / "index.html"
         # Restrict the embedded dashboard to this core, including WebSocket streams.
-        index.write_text(index.read_text().replace(
-            "<head>",
-            '<head>\n<meta http-equiv="Content-Security-Policy" '
-            'content="connect-src \'self\'; img-src \'self\' data: blob:; font-src \'self\'">'
-            '\n<script src="./mihomo-py.js"></script>',
-            1,
-        ))
+        index.write_text(
+            index.read_text(encoding="utf-8").replace(
+                "<head>",
+                '<head>\n<meta http-equiv="Content-Security-Policy" '
+                'content="connect-src \'self\'; img-src \'self\' data: blob:; font-src \'self\'">'
+                '\n<script src="./mihomo-py.js"></script>',
+                1,
+            ),
+            encoding="utf-8",
+        )
         (directory / "mihomo-py.js").write_bytes(bootstrap)
         if target.exists():
             shutil.rmtree(target)
@@ -67,8 +70,13 @@ def seed_dashboard(data_dir):
 
 def core_path():
     arch = platform.machine()
-    target = f"darwin-{arch}" if sys.platform == "darwin" else arch
-    path = ASSET_ROOT / target / "mihomo"
+    if sys.platform == "win32":
+        normalized = "amd64" if arch.lower() in ("amd64", "x86_64") else arch.lower()
+        path = ASSET_ROOT / f"windows-{normalized}" / "mihomo.exe"
+    elif sys.platform == "darwin":
+        path = ASSET_ROOT / f"darwin-{arch}" / "mihomo"
+    else:
+        path = ASSET_ROOT / arch / "mihomo"
     if not path.is_file():
         raise AppError(
             "core_missing",

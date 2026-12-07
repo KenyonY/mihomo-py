@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 import subprocess
+import sys
 
 import pytest
 
@@ -14,22 +15,28 @@ from mihomo_py.store import DEFAULT_SETTINGS
 
 
 def test_bundled_core_is_default_even_when_path_has_another_core(tmp_path, monkeypatch):
-    executable = tmp_path / "mihomo"
-    executable.write_text("#!/bin/sh\nexit 99\n")
-    executable.chmod(0o755)
+    if sys.platform == "win32":
+        executable = tmp_path / "mihomo.bat"
+        executable.write_text("@echo off\r\nexit /b 99\r\n")
+        custom_name = "mihomo.bat"
+    else:
+        executable = tmp_path / "mihomo"
+        executable.write_text("#!/bin/sh\nexit 99\n")
+        executable.chmod(0o755)
+        custom_name = "mihomo"
     monkeypatch.setenv("PATH", str(tmp_path))
     assert Engine(tmp_path).executable() == str(core_path().resolve())
-    assert Engine(tmp_path, "mihomo").executable() == str(executable)
+    assert Engine(tmp_path, custom_name).executable() == str(executable)
     with pytest.raises(AppError) as exc:
         Engine(tmp_path, "missing-core").executable()
     assert exc.value.kind == "core_missing"
 
 
 def test_bundle_hashes_and_real_version():
-    manifest = json.loads((ASSET_ROOT / "manifest.json").read_text())
+    manifest = json.loads((ASSET_ROOT / "manifest.json").read_text(encoding="utf-8"))
     for asset in manifest["assets"]:
         path = ASSET_ROOT / asset["path"]
-        if asset["path"].endswith("/mihomo") and not path.exists():
+        if asset["path"].endswith(("/mihomo", "/mihomo.exe")) and not path.exists():
             assert path != core_path()
             continue  # Wheels contain exactly one OS/architecture target.
         assert hashlib.sha256(path.read_bytes()).hexdigest() == asset["sha256"]

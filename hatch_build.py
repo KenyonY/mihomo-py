@@ -1,4 +1,4 @@
-"""Build self-contained Linux/macOS distributions. Never download during a build."""
+"""Build self-contained Linux/macOS/Windows distributions. Never download during a build."""
 
 import hashlib
 import json
@@ -13,22 +13,30 @@ from hatchling.builders.hooks.plugin.interface import BuildHookInterface
 class BundleHook(BuildHookInterface):
     def initialize(self, version, build_data):
         root = Path(self.root) / "src/mihomo_py/_vendor"
-        manifest = json.loads((root / "manifest.json").read_text())
-        arch = os.environ.get("MIHOMO_BUILD_ARCH", platform.machine())
+        manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+        arch = os.environ.get("MIHOMO_BUILD_ARCH", platform.machine()).lower()
         system = os.environ.get("MIHOMO_BUILD_PLATFORM", sys.platform)
         targets = {
-            ("linux", "x86_64"): ("x86_64", "manylinux_2_17_x86_64.musllinux_1_2_x86_64"),
-            ("linux", "aarch64"): ("aarch64", "manylinux_2_17_aarch64.musllinux_1_2_aarch64"),
-            ("darwin", "arm64"): ("darwin-arm64", "macosx_12_0_arm64"),
+            ("linux", "x86_64"): ("x86_64/mihomo", "manylinux_2_17_x86_64.musllinux_1_2_x86_64"),
+            ("linux", "aarch64"): (
+                "aarch64/mihomo",
+                "manylinux_2_17_aarch64.musllinux_1_2_aarch64",
+            ),
+            ("darwin", "arm64"): ("darwin-arm64/mihomo", "macosx_12_0_arm64"),
+            ("win32", "amd64"): ("windows-amd64/mihomo.exe", "win_amd64"),
+            ("win32", "x86_64"): ("windows-amd64/mihomo.exe", "win_amd64"),
         }
         if self.target_name == "wheel":
             if (system, arch) not in targets:
-                raise ValueError("Supported targets: Linux x86_64/aarch64, macOS arm64")
-            target, tag = targets[system, arch]
+                raise ValueError(
+                    "Supported targets: Linux x86_64/aarch64, macOS arm64, Windows amd64"
+                )
+            target_core, tag = targets[system, arch]
         for asset in manifest["assets"]:
             name = asset["path"]
-            if self.target_name == "wheel" and name.endswith("/mihomo"):
-                if name != f"{target}/mihomo":
+            is_core = name.endswith(("/mihomo", "/mihomo.exe"))
+            if self.target_name == "wheel" and is_core:
+                if name != target_core:
                     continue
             path = root / name
             if (
