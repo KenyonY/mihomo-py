@@ -90,7 +90,7 @@ Inputs retain their normal editing shortcuts; typing in a field does not change 
 
 ## System proxy
 
-Start the core, then choose **Settings → Enable system proxy**. Browsers that follow the system settings send HTTP and HTTPS requests to the running instance immediately. GNOME uses GSettings. KDE Plasma uses KConfig. macOS uses the primary network service at activation (such as Wi-Fi) and can request authorization. After changing network services, disable and re-enable the switch to use the new service.
+Start the core, then choose **Settings → Enable system proxy**. Browsers that follow the system settings send HTTP and HTTPS requests to the running instance immediately. GNOME uses GSettings. KDE Plasma uses KConfig. macOS uses the primary network service at activation (such as Wi-Fi) and can request authorization. Windows updates per-user Internet Settings in the registry and refreshes WinINet. On macOS, after changing network services, disable and re-enable the switch to use the new service.
 
 Closing the TUI leaves the core and system proxy running. **Disable system proxy** or `mihomo-py core stop` restores the previous settings and preserves manually edited proxy endpoints. Both work after a core crash. The CLI commands `system-proxy enable/disable/status` share ownership with the TUI. For a custom instance, use its original `--data-dir`.
 

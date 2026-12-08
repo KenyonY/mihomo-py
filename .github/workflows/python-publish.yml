@@ -49,6 +49,7 @@ jobs:
           python -m build --sdist --wheel
           MIHOMO_BUILD_ARCH=aarch64 python -m build --wheel
           MIHOMO_BUILD_PLATFORM=darwin MIHOMO_BUILD_ARCH=arm64 python -m build --wheel
+          MIHOMO_BUILD_PLATFORM=win32 MIHOMO_BUILD_ARCH=amd64 python -m build --wheel
           python -m twine check dist/*
           python -m build --outdir web-dist web
           python -m twine check web-dist/*

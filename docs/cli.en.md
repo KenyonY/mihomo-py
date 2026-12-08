@@ -129,7 +129,7 @@ Relative provider, rule, and GEO paths resolve inside the subscription's `core-d
 
 Updating the running configuration, switching subscriptions, or changing local settings can briefly interrupt connections. Changes are validated before restarting; a failed new start attempts to restore the previous instance. State commits after successful startup. File contents are fsynced and atomically renamed; directory-entry durability across power loss is not promised. Process state and file state cannot form one atomic transaction: `core status` reports saved and running subscriptions separately, and `core start` reapplies the saved selection.
 
-Process management verifies PID, start time, boot identity, and the complete command line. Linux delivers signals through pidfd. macOS identifies processes by the kernel boot-session UUID and process uniqueid, which survive wall-clock adjustments, and signals through psutil; identity checks and POSIX signal delivery are not atomic. macOS supports ordinary proxies and Web; TUN and `--sudo` remain Linux-only. Separate data directories can run independent instances with distinct ports. On Linux, kernel 5.3+ with pidfd support is required; containers must permit the syscalls. Python builds without native pidfd wrappers use the same Linux interfaces through standard-library `ctypes`.
+Process management verifies PID, start time, boot identity, and the complete command line. Linux delivers signals through pidfd. macOS identifies processes by the kernel boot-session UUID and process uniqueid, which survive wall-clock adjustments, and signals through psutil; identity checks and POSIX signal delivery are not atomic. Windows verifies kernel process creation time via `GetProcessTimes` while holding an open process handle for termination. macOS and Windows support ordinary proxies, system proxy, and Web; TUN and `--sudo` remain Linux-only. Separate data directories can run independent instances with distinct ports. On Linux, kernel 5.3+ with pidfd support is required; containers must permit the syscalls. Python builds without native pidfd wrappers use the same Linux interfaces through standard-library `ctypes`.
 
 ## Web access
 
@@ -208,7 +208,7 @@ mihomo-py system-proxy status
 mihomo-py system-proxy disable
 ```
 
-Supported desktops are GNOME (`gsettings`), KDE Plasma 5/6 (`kreadconfig5/6`, `kwriteconfig5/6`, and `dbus-send` to notify KIO on a session bus), and macOS. From a TTY or SSH session without a desktop environment variable, Linux queries the user's local graphical session with `loginctl`. The setting applies to the machine running the desktop. KConfig tools expand environment expressions on read. To preserve user-defined expressions and localized overrides, enable reports these entries before writing any changes.
+Supported desktops are GNOME (`gsettings`), KDE Plasma 5/6 (`kreadconfig5/6`, `kwriteconfig5/6`, and `dbus-send` to notify KIO on a session bus), macOS, and Windows (`HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings` with immediate WinINet refresh). From a TTY or SSH session without a desktop environment variable, Linux queries the user's local graphical session with `loginctl`. The setting applies to the machine running the desktop. KConfig tools expand environment expressions on read. To preserve user-defined expressions and localized overrides, enable reports these entries before writing any changes.
 
 In `status`, `backend` identifies the inspected desktop. `enabled` indicates whether the manual HTTP/HTTPS proxy points to the reported instance `host` and `port`, or is `null` for an unsupported desktop. `owned` indicates that this instance holds a restoration record. `pending` indicates an incomplete write or restoration. While owned, status inspects the original desktop configuration or macOS network service. A stopped core uses its saved address for comparison.
 
@@ -221,7 +221,7 @@ Enable requires a healthy core. CLI and TUI share ownership. Disable or `core st
 ```bash
 mihomo-py proxy env
 mihomo-py proxy env --format json
-mihomo-py proxy env --shell bash  # bash / zsh / fish / posix
+mihomo-py proxy env --shell bash  # bash / zsh / fish / posix / powershell / cmd
 eval "$(mihomo-py proxy env --shell bash)"
 eval "$(mihomo-py proxy env --unset --shell bash)"
 mihomo-py proxy run -- curl https://example.com

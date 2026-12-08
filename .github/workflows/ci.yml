@@ -68,3 +68,22 @@ jobs:
         run: |
           sudo -n "$(command -v python)" -m pytest -p no:cacheprovider -q \
             tests/test_system_proxy.py::test_native_mac_proxy_in_private_preferences
+
+  windows-test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ./web -e ".[dev,web]"
+
+      - name: Run Windows process, proxy, bundle, and CLI tests
+        run: |
+          pytest tests/test_windows_proxy.py tests/test_process.py tests/test_bundle.py tests/test_proxy.py tests/test_phase1_security_ops.py -q
+          python scripts/check_install.py

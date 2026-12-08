@@ -126,7 +126,7 @@ core-data/        # 按固定订阅标识隔离的内核数据、provider 和节
 
 运行中更新、切换订阅或修改本机设置会短暂中断连接：校验成功后重启；新实例启动失败时尝试恢复旧实例，失败则明确报告。状态文件在成功启动后提交；普通启动失败保留旧订阅记录。文件内容先 fsync，再通过 rename 原子替换；不承诺目录项在断电后的持久化。进程和文件无法形成跨资源原子事务，断电或强制终止仍可能使运行状态与选择不同；`core status` 分别展示两者，`core start` 重新应用已保存选择。
 
-进程管理核对 PID、启动时间、系统启动标识及完整命令行。Linux 通过 pidfd 发送信号；macOS 使用内核的启动会话 UUID 和进程 uniqueid 核对身份，通过 psutil 发送信号（身份检查与 POSIX 信号发送不是原子操作）。这些标识不受系统校时影响。两者均不使用 `pkill`。macOS 支持普通代理及 Web，TUN 和 `--sudo` 仍仅支持 Linux。不同 `--data-dir` 可运行独立实例，但必须设置不同端口。默认不配置 systemd；Shell 代理命令只输出语句或设置子进程环境。
+进程管理核对 PID、启动时间、系统启动标识及完整命令行。Linux 通过 pidfd 发送信号；macOS 使用内核的启动会话 UUID 和进程 uniqueid 核对身份，通过 psutil 发送信号（身份检查与 POSIX 信号发送不是原子操作）；Windows 在持有内核进程句柄期间通过 `GetProcessTimes` 核对创建时间并执行终止。这些标识不受系统校时影响，均不使用 `pkill`。macOS 和 Windows 支持普通代理、系统代理及 Web，TUN 和 `--sudo` 仍仅支持 Linux。不同 `--data-dir` 可运行独立实例，但必须设置不同端口。默认不配置 systemd；Shell 代理命令只输出语句或设置子进程环境。
 
 ## 脚本与错误处理
 
@@ -177,7 +177,7 @@ mihomo-py system-proxy status
 mihomo-py system-proxy disable
 ```
 
-支持 GNOME（`gsettings`）、KDE Plasma 5/6（`kreadconfig5/6`、`kwriteconfig5/6`，有会话总线时使用 `dbus-send` 通知 KIO）和 macOS。Linux 按桌面环境识别；从 TTY 或 SSH 运行时，若环境变量没有指定桌面，会通过 `loginctl` 查询当前用户的本地图形会话。KDE 设置只影响桌面所在的机器。KConfig 工具读取环境表达式时会展开变量；为保留原表达式及本地化覆盖，检测到这类用户代理条目时，开启命令会在写入之前提示并退出。
+支持 GNOME（`gsettings`）、KDE Plasma 5/6（`kreadconfig5/6`、`kwriteconfig5/6`，有会话总线时使用 `dbus-send` 通知 KIO）、macOS 和 Windows（`HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings` + `WinINet` 立即刷新）。Linux 按桌面环境识别；从 TTY 或 SSH 运行时，若环境变量没有指定桌面，会通过 `loginctl` 查询当前用户的本地图形会话。KDE 设置只影响桌面所在的机器。KConfig 工具读取环境表达式时会展开变量；为保留原表达式及本地化覆盖，检测到这类用户代理条目时，开启命令会在写入之前提示并退出。
 
 `status` 的 `backend` 表示检查的桌面。`enabled` 表示桌面的手动 HTTP/HTTPS 代理指向返回的 `host`、`port`，桌面不受支持时为 `null`；`owned` 表示本实例有恢复记录，`pending` 表示上次写入或恢复尚未完成。接管期间检查最初接管的桌面配置或 macOS 网络服务。内核停止时地址取自保存的实例设置。
 
@@ -190,7 +190,7 @@ mihomo-py system-proxy disable
 ```bash
 mihomo-py proxy env                          # 管道默认 JSON，终端默认文本
 mihomo-py proxy env --format json
-mihomo-py proxy env --shell bash             # 也支持 zsh / fish / posix
+mihomo-py proxy env --shell bash             # 也支持 zsh / fish / posix / powershell / cmd
 eval "$(mihomo-py proxy env --shell bash)"
 eval "$(mihomo-py proxy env --unset --shell bash)"
 mihomo-py proxy run -- curl https://example.com

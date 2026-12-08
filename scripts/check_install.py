@@ -19,7 +19,7 @@ from pathlib import Path
 
 from mihomo_py.bundle import ASSET_ROOT, dashboard_root
 
-LOOPBACK = "127.0.0.1" if sys.platform == "darwin" else "127.0.0.2"
+LOOPBACK = "127.0.0.1" if sys.platform in ("darwin", "win32") else "127.0.0.2"
 
 
 class Origin(BaseHTTPRequestHandler):
@@ -102,10 +102,18 @@ def check_subscription_service(directory, source):
 
 
 def main():
-    manifest = json.loads((ASSET_ROOT / "manifest.json").read_text())
+    manifest = json.loads((ASSET_ROOT / "manifest.json").read_text(encoding="utf-8"))
     with tempfile.TemporaryDirectory(prefix="mihomo-install-") as temporary:
         root = Path(temporary)
-        env = dict(os.environ, HOME=temporary, PATH=str(Path(sys.executable).parent))
+        isolated_path = str(Path(sys.executable).parent)
+        if sys.platform == "win32":
+            system_root = os.environ.get("SystemRoot", r"C:\Windows")
+            isolated_path = f"{isolated_path};{Path(system_root) / 'System32'}"
+        env = dict(os.environ, HOME=temporary, PATH=isolated_path)
+        if sys.platform == "win32":
+            env["USERPROFILE"] = temporary
+            env["APPDATA"] = str(root / "appdata")
+            env["LOCALAPPDATA"] = str(root / "localappdata")
         timeout = os.environ.get("MIHOMO_PY_CHECK_TIMEOUT", "30")
         env["MIHOMO_PY_HEALTHY_TIMEOUT"] = os.environ.get("MIHOMO_PY_HEALTHY_TIMEOUT", "5")
         for name in ("MIHOMO_PY_BINARY", "MIHOMO_PY_GEODATA_DIR", "XDG_CONFIG_HOME"):
@@ -132,6 +140,7 @@ def main():
                         env=env,
                         capture_output=True,
                         text=True,
+                        encoding="utf-8",
                         timeout=30,
                         check=False,
                     )
@@ -146,7 +155,8 @@ def main():
                 source.write_text(
                     f"geodata-mode: {mode}\nproxies: []\nrules:\n"
                     "  - GEOSITE,cn,DIRECT\n  - GEOIP,CN,DIRECT\n"
-                    "  - IP-ASN,13335,DIRECT\n  - MATCH,DIRECT\n"
+                    "  - IP-ASN,13335,DIRECT\n  - MATCH,DIRECT\n",
+                    encoding="utf-8",
                 )
                 cli(
                     "config",
@@ -165,13 +175,15 @@ def main():
                     if not started["healthy"]:
                         raise RuntimeError(
                             "mihomo-py core start returned unhealthy:\n"
-                            + (state / "core.log").read_text()
+                            + (state / "core.log").read_text(encoding="utf-8", errors="replace")
                         )
                     assert cli("core", "status")["healthy"]
                     has_web = dashboard_root() is not None
                     web = cli("core", "web") if has_web else {
                         "port": started["settings"]["controller_port"],
-                        "secret": json.loads((state / "process.json").read_text())["secret"],
+                        "secret": json.loads(
+                            (state / "process.json").read_text(encoding="utf-8")
+                        )["secret"],
                     }
                     api = http.client.HTTPConnection(LOOPBACK, web["port"], timeout=5)
                     try:
@@ -208,7 +220,7 @@ def main():
                         assert response.read() == b"offline-install-ok"
                     finally:
                         connection.close()
-                    log = (state / "core.log").read_text()
+                    log = (state / "core.log").read_text(encoding="utf-8", errors="replace")
                     if has_web:
                         assert "UI already exists, skip downloading" in log
                     assert "download" not in log.replace(

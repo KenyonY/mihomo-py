@@ -2,13 +2,13 @@
 
 ## 安装契约
 
-Python 3.11+；Linux x86_64 / aarch64、Linux 5.3+（允许 pidfd），或 macOS 12+、Apple Silicon arm64。macOS 按平台安装 `psutil>=7.2,<8`，支持普通 HTTP/SOCKS 代理、订阅管理、TUI 和 Web；TUN / `--sudo` 仅支持 Linux。
+Python 3.11+；Linux x86_64 / aarch64、Linux 5.3+（允许 pidfd），macOS 12+（Apple Silicon arm64），或 Windows 10/11（x86_64）。macOS 和 Windows 按平台安装 `psutil>=7.2,<8`，支持普通 HTTP/SOCKS 代理、系统代理、订阅管理、TUI 和 Web；TUN / `--sudo` 仅支持 Linux，`service` 服务管理支持 Linux/macOS。
 
 ```bash
 python -m pip install mihomo-py --index-url https://your-mirror.example/simple
 ```
 
-pip 镜像需要同步项目发行包及 `pyproject.toml` 声明的 Python 依赖。目标机器不需要 GitHub、Go、编译器或预装 mihomo。wheel 按操作系统和 CPU 架构分开，内含静态内核及四份数据库；`pip install 'mihomo-py[web]'` 额外安装 `mihomo-py-web` 静态资源包及 `aiohttp` Web 服务依赖，普通安装不含面板；源码包包含三个平台目标，pip 从源码构建也不会下载资源。构建依赖 hatchling 从 pip 源获取。
+pip 镜像需要同步项目发行包及 `pyproject.toml` 声明的 Python 依赖。目标机器不需要 GitHub、Go、编译器或预装 mihomo。wheel 按操作系统和 CPU 架构分开，内含静态内核及四份数据库；`pip install 'mihomo-py[web]'` 额外安装 `mihomo-py-web` 静态资源包及 `aiohttp` Web 服务依赖，普通安装不含面板；源码包包含四个平台目标，pip 从源码构建也不会下载资源。构建依赖 hatchling 从 pip 源获取。
 
 安装后默认使用包内内核，不探测系统 PATH；`--core-binary` / `MIHOMO_PY_BINARY` 可显式覆盖。包内资源只读，首次校验从本地复制到每个订阅的数据目录；后续保留有效的已有文件，不共享可变缓存。GEO 自动更新固定关闭。
 
@@ -38,9 +38,10 @@ ruff check .
 python -m build --installer uv
 MIHOMO_BUILD_ARCH=aarch64 python -m build --wheel --installer uv
 MIHOMO_BUILD_PLATFORM=darwin MIHOMO_BUILD_ARCH=arm64 python -m build --wheel --installer uv
+MIHOMO_BUILD_PLATFORM=win32 MIHOMO_BUILD_ARCH=amd64 python -m build --wheel --installer uv
 ```
 
-默认按构建主机系统和架构生成 wheel；`MIHOMO_BUILD_PLATFORM`（linux/darwin）和 `MIHOMO_BUILD_ARCH` 仅用于维护者交叉打包预编译资源。Linux wheel 使用 `py3-none-manylinux_2_17_<arch>.musllinux_1_2_<arch>`，内核是静态 ELF，不依赖 Python ABI 或 glibc。macOS wheel 使用 `py3-none-macosx_12_0_arm64`，只包含 Mach-O ARM64 内核；Intel Mac 不在当前支持范围。Python 依赖自身的 wheel/平台支持仍由 pip 解析。源码包必须包含全部资源、构建 hook、脚本和文档。
+默认按构建主机系统和架构生成 wheel；`MIHOMO_BUILD_PLATFORM`（linux/darwin/win32）和 `MIHOMO_BUILD_ARCH` 仅用于维护者交叉打包预编译资源。Linux wheel 使用 `py3-none-manylinux_2_17_<arch>.musllinux_1_2_<arch>`，内核是静态 ELF，不依赖 Python ABI 或 glibc。macOS wheel 使用 `py3-none-macosx_12_0_arm64`，只包含 Mach-O ARM64 内核；Intel Mac 不在当前支持范围。Windows wheel 使用 `py3-none-win_amd64`，只包含 `mihomo.exe`（x86_64）。Python 依赖自身的 wheel/平台支持仍由 pip 解析。源码包必须包含全部资源、构建 hook、脚本和文档。
 
 主包和 Web 包的 wheel、源码包均显式使用 Core Metadata 2.4，保持与 Twine 6 的元数据解析兼容。构建后运行 `python -m twine check --strict <本次发行包路径>`，通过后再上传。
 
@@ -60,7 +61,7 @@ macOS 真实机器验收同样运行 `python scripts/check_install.py`（临时�
 
 本地构建不代表已发布；只有上传发行包并等待镜像同步后，用户才能直接从镜像执行 `pip install mihomo-py`。
 
-GitHub 的 `.github/workflows/python-publish.yml` 在推送 `v*` tag 时构建 Linux x86_64/aarch64、macOS arm64 三个 wheel 和源码包，检查发行包元数据，先发布 `web/` 中的 `mihomo-py-web`，再发布主包到 PyPI。发布凭据保存在仓库的 `PYPI_API_TOKEN` Actions secret 中。版本号在 `pyproject.toml`、`src/mihomo_py/__init__.py`、`web/pyproject.toml` 和 `web/src/mihomo_py_web/__init__.py` 中保持一致；使用 `make bump VERSION=0.1.6` 同步这四处（省略 `VERSION` 时自动递增补丁号），再创建对应的 `v<版本号>` tag。
+GitHub 的 `.github/workflows/python-publish.yml` 在推送 `v*` tag 时构建 Linux x86_64/aarch64、macOS arm64、Windows amd64 四个 wheel 和源码包，检查发行包元数据，先发布 `web/` 中的 `mihomo-py-web`，再发布主包到 PyPI。发布凭据保存在仓库的 `PYPI_API_TOKEN` Actions secret 中。版本号在 `pyproject.toml`、`src/mihomo_py/__init__.py`、`web/pyproject.toml` 和 `web/src/mihomo_py_web/__init__.py` 中保持一致；使用 `make bump VERSION=0.1.6` 同步这四处（省略 `VERSION` 时自动递增补丁号），再创建对应的 `v<版本号>` tag。
 
 ## Docker 多架构镜像
 
